@@ -7,7 +7,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import type { EncryptedSecret } from "@/lib/db/schema";
-import { activationKek, rateLimitHashSecret } from "@/lib/config";
+import { activationKek, activationKekCandidates, rateLimitHashSecret } from "@/lib/config";
 
 const ALGORITHM = "aes-256-gcm";
 
@@ -79,7 +79,21 @@ export function encryptSecret(
 }
 
 export function decryptSecret(payload: EncryptedSecret, key?: Buffer, aad?: string): string {
-  const kek = key ?? activationKek().key;
+  if (key) return decryptWithKek(payload, key, aad);
+  // No explicit key: try the configured activation keys, starting with the
+  // version recorded in the payload. GCM authentication makes a wrong key fail.
+  let lastError: unknown;
+  for (const kek of activationKekCandidates(payload.keyVersion)) {
+    try {
+      return decryptWithKek(payload, kek, aad);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Unable to decrypt secret");
+}
+
+function decryptWithKek(payload: EncryptedSecret, kek: Buffer, aad?: string): string {
   const dek = fromB64(
     decryptWithKey(
       {

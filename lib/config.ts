@@ -286,6 +286,13 @@ function validateSharedDeploymentSecrets(problems: string[]): void {
   if (!Number.isInteger(version) || version < 1) {
     problems.push("ACTIVATION_KEK_ACTIVE_VERSION must be a positive integer");
   }
+  // Optional additional decryption keys (key rotation): must be valid when set.
+  for (let v = 2; v <= ACTIVATION_KEK_MAX_VERSION; v += 1) {
+    const extra = process.env[`ACTIVATION_KEK_V${v}`]?.trim();
+    if (extra && Buffer.from(extra, "base64").length !== 32) {
+      problems.push(`ACTIVATION_KEK_V${v} must be a base64-encoded 32-byte key`);
+    }
+  }
   if (!process.env.INTERNAL_JOB_SECRET) {
     problems.push("INTERNAL_JOB_SECRET is required");
   }
@@ -460,6 +467,38 @@ export function authSecret(): string {
     throw new Error("AUTH_SECRET must be at least 32 characters in a deployed environment");
   }
   return "local-demo-only-auth-secret-change-me";
+}
+
+/** Highest ACTIVATION_KEK_V<n> number read from the environment. */
+export const ACTIVATION_KEK_MAX_VERSION = 9;
+
+function decodeKek(name: string): Buffer | null {
+  const encoded = process.env[name]?.trim();
+  if (!encoded) return null;
+  const key = Buffer.from(encoded, "base64");
+  if (key.length !== 32) throw new Error(`${name} must be a base64-encoded 32-byte key`);
+  return key;
+}
+
+/**
+ * Keys to try when DECRYPTING, most likely first: the key recorded with the
+ * ciphertext (ACTIVATION_KEK_V<keyVersion>), then ACTIVATION_KEK_V1, then any
+ * other configured version. AES-GCM authenticates every attempt, so a wrong
+ * key fails instead of returning wrong data. Encryption is unchanged: it always
+ * uses activationKek() below.
+ */
+export function activationKekCandidates(keyVersion?: number): Buffer[] {
+  const order: number[] = [];
+  if (Number.isInteger(keyVersion) && (keyVersion as number) >= 1) order.push(keyVersion as number);
+  order.push(1);
+  for (let v = 2; v <= ACTIVATION_KEK_MAX_VERSION; v += 1) order.push(v);
+  const keys: Buffer[] = [];
+  for (const v of [...new Set(order)]) {
+    const key = decodeKek(`ACTIVATION_KEK_V${v}`);
+    if (key && !keys.some((k) => k.equals(key))) keys.push(key);
+  }
+  if (keys.length === 0) throw new Error("ACTIVATION_KEK_V1 is missing.");
+  return keys;
 }
 
 export function activationKek(): { key: Buffer; version: number } {
