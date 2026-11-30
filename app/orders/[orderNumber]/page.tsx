@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { PaymentStatusRefresher } from "@/components/payment-status-refresher";
+import { OrderProgressTracker } from "@/components/order-progress-tracker";
+import { getOrderProgress } from "@/lib/order-progress";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDb } from "@/lib/db/client";
@@ -44,6 +45,7 @@ export default async function GuestOrderPage({
   if (!allowed) {
     notFound();
   }
+  const progress = await getOrderProgress(db, view.order.id);
 
   return (
     <>
@@ -55,9 +57,13 @@ export default async function GuestOrderPage({
           <li aria-current="page">{orderNumber}</li>
         </ol>
       </nav>
-      {view.order.paymentStatus === "paid" &&
-      ["not_started", "queued", "processing", "provisioning"].includes(view.order.fulfillmentStatus) ? (
-        <PaymentStatusRefresher intervalMs={4000} maxAttempts={90} />
+      {progress ? (
+        <OrderProgressTracker
+          orderId={view.order.id}
+          token={token ?? null}
+          initial={progress}
+          canVerifyCard={progress.cardPayment}
+        />
       ) : null}
       {!view.order.userId && token ? (
         <GuestAccessCard orderNumber={view.order.orderNumber} token={token} />

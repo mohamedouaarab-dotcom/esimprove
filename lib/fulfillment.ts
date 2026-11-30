@@ -12,7 +12,7 @@ import {
   supplierTransactions,
 } from "@/lib/db/schema";
 import { getSupplierAdapterFor } from "@/lib/integrations/supplier";
-import { ProviderError, type SupplierEsim } from "@/lib/integrations/supplier/types";
+import { ProviderError, type SupplierAdapter, type SupplierEsim } from "@/lib/integrations/supplier/types";
 import { getEmailTransport } from "@/lib/integrations/email";
 import { redactSensitiveEmailText } from "@/lib/integrations/email/redact";
 import { buildActivation, deliveredOrderItemIds } from "@/lib/esim-activation";
@@ -30,7 +30,48 @@ export interface FulfillmentRunResult {
 }
 
 /** Recheck interval while the supplier allocates profiles (eSIM Access: up to ~30 s). */
-const ALLOCATION_RECHECK_MS = 20_000;
+/**
+ * When the supplier has accepted the order but not yet assigned a profile
+ * (eSIM Access 200010), the job checks again in short steps within the same
+ * invocation (under its lease) before handing back, then re-checks quickly.
+ * Only getEsims is repeated; the purchase itself is never repeated.
+ */
+const ALLOCATION_RECHECK_MS = 3_000;
+export const DEFAULT_ALLOCATION_WAIT_MS = 8_000;
+const ALLOCATION_POLL_STEPS_MS = [700, 1_000, 1_500, 2_000, 2_500, 3_000];
+
+const realSleep = (ms: number) =>
+  // Test suites set FULFILLMENT_ALLOCATION_SLEEP=off: waits are skipped, the
+  // planned-wait budget still bounds the number of re-checks.
+  process.env.FULFILLMENT_ALLOCATION_SLEEP?.trim().toLowerCase() === "off"
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => setTimeout(resolve, ms));
+let sleepImpl: (ms: number) => Promise<void> = realSleep;
+/** Test seam: replace the wait between allocation checks. */
+export function setFulfillmentSleepForTests(fn: ((ms: number) => Promise<void>) | null): void {
+  sleepImpl = fn ?? realSleep;
+}
+
+async function getEsimsWithShortWait(
+  supplier: SupplierAdapter,
+  supplierOrderId: string,
+  waitBudgetMs: number,
+): Promise<SupplierEsim[]> {
+  // Budget counts the planned waits (deterministic; bounded even if the clock
+  // does not move), so one invocation never re-checks for longer than asked.
+  let waited = 0;
+  for (let step = 0; ; step += 1) {
+    try {
+      return await supplier.getEsims(supplierOrderId);
+    } catch (error) {
+      const allocating = error instanceof ProviderError && error.code === "allocating";
+      const delay = ALLOCATION_POLL_STEPS_MS[Math.min(step, ALLOCATION_POLL_STEPS_MS.length - 1)]!;
+      if (!allocating || waited + delay > waitBudgetMs) throw error;
+      await sleepImpl(delay);
+      waited += delay;
+    }
+  }
+}
 
 /**
  * Supplier transaction id (eSIM Access allows at most 50 characters). Derived
@@ -313,9 +354,16 @@ async function deliverEmail(
 
 export async function runFulfillmentJobs(
   db: Database,
-  options: { maxJobs?: number } = {},
+  options: {
+    maxJobs?: number;
+    /** Only claim jobs of this order (the order page drives its own delivery). */
+    orderId?: string;
+    /** How long one invocation keeps re-checking a profile that is still being allocated. */
+    allocationWaitMs?: number;
+  } = {},
 ): Promise<FulfillmentRunResult> {
   const maxJobs = options.maxJobs ?? 10;
+  const allocationWaitMs = options.allocationWaitMs ?? DEFAULT_ALLOCATION_WAIT_MS;
   let processed = 0;
   let failed = 0;
 
@@ -352,6 +400,7 @@ export async function runFulfillmentJobs(
             ),
             lte(fulfillmentJobs.nextAttemptAt, new Date()),
             or(isNull(fulfillmentJobs.leaseUntil), lte(fulfillmentJobs.leaseUntil, new Date())),
+            options.orderId ? eq(fulfillmentJobs.orderId, options.orderId) : undefined,
           ),
         )
         .orderBy(asc(fulfillmentJobs.nextAttemptAt))
@@ -484,7 +533,11 @@ export async function runFulfillmentJobs(
       }
 
       // Profiles may be allocated asynchronously (eSIM Access: error 200010).
-      if (supplierEsims.length === 0) supplierEsims = await supplier.getEsims(supplierOrderId);
+      // Re-check in short steps (no re-ordering) so a profile assigned a few
+      // seconds later is delivered in this same run.
+      if (supplierEsims.length === 0) {
+        supplierEsims = await getEsimsWithShortWait(supplier, supplierOrderId, allocationWaitMs);
+      }
 
       // Never deliver anything that does not match what the customer paid for.
       if (supplierEsims.length !== item.quantity) {
@@ -688,6 +741,27 @@ export async function runOutboxAndJobs(db: Database): Promise<{
   const outbox = await dispatchOutbox(db);
   const jobs = await runFulfillmentJobs(db);
   return { outbox, jobs };
+}
+
+/**
+ * Drive delivery of ONE paid order now (called from the order page while the
+ * customer waits). Same engine, same safeguards as the background worker:
+ * jobs are claimed with FOR UPDATE SKIP LOCKED and a lease, the supplier
+ * purchase is keyed by a stable transaction id, so concurrent calls never buy
+ * twice. A job that another worker holds is simply skipped.
+ */
+export async function runFulfillmentForOrder(
+  db: Database,
+  orderId: string,
+  options: { allocationWaitMs?: number } = {},
+): Promise<FulfillmentRunResult> {
+  const { dispatchOutbox } = await import("@/lib/outbox");
+  await dispatchOutbox(db);
+  return runFulfillmentJobs(db, {
+    orderId,
+    maxJobs: 5,
+    allocationWaitMs: options.allocationWaitMs ?? DEFAULT_ALLOCATION_WAIT_MS,
+  });
 }
 
 /**

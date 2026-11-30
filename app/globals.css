@@ -10111,3 +10111,94 @@ details.dest-faq > :not(summary) {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
+
+/* ---- Live order progress (waiting → verifying → paid → preparing → ready) */
+.order-progress {
+  display: grid;
+  gap: 14px;
+  padding: clamp(18px, 2.6vw, 26px);
+  margin-bottom: 16px;
+}
+.order-progress-title {
+  margin: 0;
+  font-size: 1.1rem;
+  color: #0d1631;
+}
+.order-progress-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: none;
+}
+.order-progress-step {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: #64748b;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: center;
+}
+.order-progress-dot {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid #d3dae5;
+  border-radius: 999px;
+  background: #fff;
+  color: #fff;
+}
+.order-progress-dot svg {
+  width: 16px;
+  height: 16px;
+}
+.order-progress-step.is-done {
+  color: #0d1631;
+}
+.order-progress-step.is-done .order-progress-dot {
+  border-color: var(--brand-green, #22b45f);
+  background: var(--brand-green, #22b45f);
+}
+.order-progress-step.is-current {
+  color: var(--brand-blue, #1d63ed);
+}
+.order-progress-step.is-current .order-progress-dot {
+  border-color: var(--brand-blue, #1d63ed);
+  box-shadow: 0 0 0 4px rgba(29, 99, 237, 0.15);
+  animation: order-progress-pulse 1.4s ease-in-out infinite;
+}
+@keyframes order-progress-pulse {
+  50% { box-shadow: 0 0 0 7px rgba(29, 99, 237, 0.08); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .order-progress-step.is-current .order-progress-dot { animation: none; }
+}
+.order-progress-status {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f5f9ff;
+  color: #334155;
+  font-size: 0.95rem;
+}
+.order-progress-actions {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+@media (max-width: 560px) {
+  .order-progress-steps {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+  .order-progress-step {
+    grid-template-columns: auto 1fr;
+    justify-items: start;
+    align-items: center;
+    text-align: start;
+  }
+}

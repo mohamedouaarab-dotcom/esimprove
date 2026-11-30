@@ -595,3 +595,62 @@ export async function fetchWhopPaymentLedger(providerPaymentId: string): Promise
     return null;
   }
 }
+
+// ---------------------------------------------------------------------------
+// "I've paid — verify payment": authenticated lookup of a card payment.
+// ---------------------------------------------------------------------------
+
+type PaidPaymentFinder = (input: {
+  internalPaymentId: string;
+  checkoutConfigurationId: string | null;
+  createdAfter: Date;
+}) => Promise<unknown | null>;
+let paidPaymentFinderOverride: PaidPaymentFinder | null = null;
+
+/** Test seam: replace the Whop payment lookup (never call Whop in tests). */
+export function setWhopPaidPaymentFinderOverride(finder: PaidPaymentFinder | null): void {
+  paidPaymentFinderOverride = finder;
+}
+
+/**
+ * Finds the Whop Payment (raw API object) that belongs to ONE local payment:
+ * lists this product's recent payments through the authenticated API and
+ * returns the one whose metadata carries our internal payment id (or whose
+ * checkout configuration matches). Read-only. Returns null when not found,
+ * not configured, or the lookup fails — callers then keep waiting for the
+ * signed webhook, which remains the primary confirmation.
+ */
+export async function findWhopPaymentForLocalPayment(input: {
+  internalPaymentId: string;
+  checkoutConfigurationId: string | null;
+  createdAfter: Date;
+}): Promise<unknown | null> {
+  if (paidPaymentFinderOverride) return paidPaymentFinderOverride(input);
+  if (process.env.WHOP_PAYMENT_LOOKUP?.trim().toLowerCase() === "off") return null;
+  const config = getWhopRuntimeConfig();
+  if (!config.apiKey || config.sandbox === null || !config.productId) return null;
+  try {
+    const client = getWhopClient(config.apiKey, config.sandbox) as unknown as {
+      payments: { list: (params: Record<string, unknown>) => Promise<{ data?: Array<Record<string, unknown>> }> };
+    };
+    const page = await client.payments.list({
+      ...(config.accountId ? { account_id: config.accountId } : {}),
+      product_ids: [config.productId],
+      created_after: new Date(input.createdAfter.getTime() - 5 * 60 * 1000).toISOString(),
+      first: 50,
+    });
+    for (const payment of page.data ?? []) {
+      const metadata = (payment.metadata ?? {}) as Record<string, unknown>;
+      const matchesInternal = metadata.esimprove_payment_id === input.internalPaymentId;
+      const matchesCheckout =
+        Boolean(input.checkoutConfigurationId) && payment.checkout_configuration_id === input.checkoutConfigurationId;
+      if (matchesInternal || matchesCheckout) return payment;
+    }
+    return null;
+  } catch (error) {
+    const status =
+      error && typeof error === "object" && "statusCode" in error ? String((error as { statusCode?: unknown }).statusCode) : "n/a";
+    console.error(`Whop payment lookup failed (${error instanceof Error ? error.name : "unknown"}, status ${status})`);
+    return null;
+  }
+}

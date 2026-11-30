@@ -236,6 +236,44 @@ function parseOrThrow<T>(schema: z.ZodType<T>, value: unknown, label: string): T
 }
 
 /**
+ * Map a Payment fetched from Whop's AUTHENTICATED API (not from the browser)
+ * to the same PaymentEvent a `payment.succeeded` webhook produces, using the
+ * same strict schema and amount rules. Returns null unless Whop reports the
+ * payment as `paid` and it carries this store's order references.
+ *
+ * The event id is derived from Whop's payment id, so repeated verification
+ * calls are idempotent, and applyPaymentEvent treats a later webhook for an
+ * already-paid payment as a duplicate (the order is paid exactly once).
+ */
+export function whopApiPaymentToEvent(raw: unknown): PaymentEvent | null {
+  const parsed = paymentData.safeParse(raw);
+  if (!parsed.success) throw new WhopWebhookPayloadError("Invalid Whop payment from the API");
+  const payment = parsed.data;
+  if (payment.status !== "paid") return null;
+  const orderId =
+    metadataString(payment.metadata, "orderId") ?? metadataString(payment.metadata, "esimprove_order_id");
+  const internalPaymentId = metadataString(payment.metadata, "esimprove_payment_id");
+  if (!orderId?.startsWith("order_") || !internalPaymentId?.startsWith("pay_")) return null;
+  const amounts = paymentAmounts(payment);
+  return {
+    eventId: `whop-api:${payment.id}`,
+    type: "payment.succeeded",
+    paymentId: payment.id,
+    internalPaymentId,
+    orderId,
+    amountMinor: amounts.netMinor,
+    currency: amounts.currency,
+    createdAt: new Date().toISOString(),
+    providerStatus: payment.status ?? "",
+    subtotalMinor: amounts.subtotalMinor,
+    reviewReason: amounts.reviewReason,
+    checkoutConfigurationId: payment.checkout_configuration_id ?? null,
+    productId: payment.product_id ?? null,
+    customerEmail: payment.customer_email ?? null,
+  };
+}
+
+/**
  * Verify the Standard Webhooks signature, then parse the event.
  *
  * Throws `WebhookVerificationError` (from @whop/sdk/helpers) for a bad

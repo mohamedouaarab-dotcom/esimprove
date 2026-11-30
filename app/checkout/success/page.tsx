@@ -5,7 +5,8 @@ import { getDb } from "@/lib/db/client";
 import { getCurrentUser } from "@/lib/auth/session";
 import { canViewOrder, getOrderViewByNumber } from "@/lib/orders";
 import { OrderDetail } from "@/components/order-detail";
-import { PaymentStatusRefresher } from "@/components/payment-status-refresher";
+import { OrderProgressTracker } from "@/components/order-progress-tracker";
+import { getOrderProgress } from "@/lib/order-progress";
 import { GuestAccessCard } from "@/components/guest-access-card";
 import { ArrowRight } from "@/components/icons";
 import { getI18n } from "@/lib/i18n/server";
@@ -21,7 +22,6 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /** Paid orders in these states are still being issued: keep re-reading. */
-const FULFILLMENT_IN_PROGRESS = new Set(["not_started", "queued", "processing", "provisioning"]);
 
 export default async function CheckoutSuccessPage({
   searchParams,
@@ -55,6 +55,7 @@ export default async function CheckoutSuccessPage({
 
   const paid = view.order.paymentStatus === "paid";
   const failed = view.order.paymentStatus === "failed";
+  const progress = await getOrderProgress(db, view.order.id);
 
   return (
     <>
@@ -84,9 +85,13 @@ export default async function CheckoutSuccessPage({
           </p>
         </div>
       ) : null}
-      {!paid && !failed ? <PaymentStatusRefresher /> : null}
-      {paid && FULFILLMENT_IN_PROGRESS.has(view.order.fulfillmentStatus) ? (
-        <PaymentStatusRefresher intervalMs={4000} maxAttempts={90} />
+      {progress ? (
+        <OrderProgressTracker
+          orderId={view.order.id}
+          token={token ?? null}
+          initial={progress}
+          canVerifyCard={progress.cardPayment}
+        />
       ) : null}
       {!view.order.userId && token ? (
         <GuestAccessCard orderNumber={view.order.orderNumber} token={token} />

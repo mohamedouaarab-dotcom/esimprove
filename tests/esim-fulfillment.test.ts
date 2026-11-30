@@ -207,6 +207,9 @@ describe("payment-to-fulfillment with eSIM Access (simulated)", () => {
 
   it("orders once, waits for allocation, then delivers one eSIM per unit", async () => {
     fake = new FakeEsimAccess();
+    // Still allocating after the in-run short re-checks (6 checks), so the
+    // job is handed back and delivered on the next run.
+    fake.allocationPolls = 10;
     setSupplierAdapterOverride(() => fake);
     const orderId = await paidOrder("ful-happy", 2);
 

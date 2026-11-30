@@ -81,7 +81,13 @@ export async function OrderDetail({
         </div>
         <div className="callout">
           <QrIcon className="inline-icon" />
-          <p>{t("order.issuedNote")}</p>
+          <p>
+            {order.paymentStatus !== "paid"
+              ? t("order.issuedNote")
+              : order.fulfillmentStatus === "delivered" || order.fulfillmentStatus === "ready"
+                ? t("order.readyNote")
+                : t("order.preparingNote")}
+          </p>
         </div>
         {Number.parseFloat(order.termsVersion ?? "0") >= 2 ? (
           <p className="small muted">{t("order.legalRecord", { version: order.termsVersion })}</p>

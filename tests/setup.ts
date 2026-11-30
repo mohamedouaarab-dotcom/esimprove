@@ -19,3 +19,7 @@ process.env.MOCK_SUPPLIER_FAIL_ONCE = "false";
 // Refund reconciliation reads Whop's payment record. Tests never reach Whop:
 // the lookup is switched off unless a test installs its own fake.
 process.env.WHOP_PAYMENT_LOOKUP = "off";
+
+// Fulfillment re-checks a profile that is still being allocated in short
+// steps; tests skip the real waits (the re-check budget still applies).
+process.env.FULFILLMENT_ALLOCATION_SLEEP = "off";
