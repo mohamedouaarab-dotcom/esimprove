@@ -43,10 +43,15 @@ describe("sitemap static routes", () => {
     expect(() => statSync(routeFile("/compatibility/install"))).toThrow();
   });
 
-  it("includes public legal and privacy routes", () => {
-    for (const path of ["/legal/faq", "/legal/accessibility", "/privacy/request"]) {
+  it("includes public legal routes", () => {
+    for (const path of ["/legal/faq", "/legal/accessibility"]) {
       expect(SITEMAP_STATIC_PATHS).toContain(path);
     }
+  });
+
+  it("excludes noindex utility pages from sitemap", () => {
+    expect(SITEMAP_STATIC_PATHS).not.toContain("/search");
+    expect(SITEMAP_STATIC_PATHS).not.toContain("/privacy/request");
   });
 
   it("never lists a page that sets robots index: false", () => {

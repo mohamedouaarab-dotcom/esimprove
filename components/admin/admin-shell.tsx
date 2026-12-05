@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { BrandMark } from "@/components/brand-mark";
 import { AdminIcon, type AdminIconName } from "@/components/admin/admin-icons";
+import { AdminThemeToggle } from "@/components/admin/theme-toggle";
 import { logoutAction } from "@/lib/auth/actions";
 
 export interface ShellNavItem {
@@ -134,6 +135,7 @@ export function AdminShell({ groups, environment, systemStatus, alertsCount, adm
               <span className="as-dot is-ok" />
               {environment.label}
             </span>
+            <AdminThemeToggle />
             <Link className="as-icon-button as-bell" href="/admin/alerts" aria-label={`Alerts (${alertsCount} unresolved)`}>
               <AdminIcon name="bell" size={20} />
               {alertsCount > 0 ? <span className="as-bell-dot" /> : null}

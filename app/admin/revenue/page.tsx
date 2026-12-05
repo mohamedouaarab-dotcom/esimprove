@@ -116,7 +116,7 @@ export default async function RevenuePage({
           <h2>Estimated profit per day</h2>
           <LineChart
             ariaLabel="Estimated profit per day"
-            color="#0f766e"
+            color="var(--a-green)"
             data={report.byDay.map((d) => ({ label: d.day, value: Math.max(0, d.estimatedProfitMinor) / 100 }))}
           />
           <p className="form-note">Days with a loss are shown at zero; see the totals above.</p>

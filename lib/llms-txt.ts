@@ -5,7 +5,9 @@
  * every number matches the website.
  */
 import type { Database } from "@/lib/db/client";
-import { getDestinations, getPlans, type PlanSummary } from "@/lib/catalog";
+import { unstable_cache } from "next/cache";
+import { getDb } from "@/lib/db/client";
+import { CATALOG_CACHE_TAG, getAllPublishedPlansUncached, getDestinations, type PlanSummary } from "@/lib/catalog";
 import { destinationFacts } from "@/lib/destination-facts";
 import { guides } from "@/lib/guides";
 import { EDITORIAL_ARTICLES, EDITORIAL_CATEGORIES, plainInline } from "@/lib/editorial";
@@ -17,7 +19,7 @@ function money(minor: number, currency = "USD"): string {
 }
 
 async function catalog(db: Database) {
-  const [destinations, plans] = await Promise.all([getDestinations(db), getPlans(db, { limit: 20_000 })]);
+  const [destinations, plans] = await Promise.all([getDestinations(db), getAllPublishedPlansUncached(db)]);
   const byDestination = new Map<string, PlanSummary[]>();
   for (const plan of plans) {
     const list = byDestination.get(plan.destinationId) ?? [];
@@ -37,7 +39,7 @@ function header(base: string, planCount: number, destinationCount: number, fromP
   return [
     "# ESIMPROVE",
     "",
-    `> ESIMPROVE (${base}) is an online store for prepaid travel eSIM data plans: ${planCount} plans for ${destinationCount} countries and multi-country regions${
+    `> ESIMPROVE (${base}) is an online store for prepaid travel eSIM data plans: ${planCount} plans across ${destinationCount} destination pages — individual countries plus multi-country regional bundles${
       fromPrice !== null ? `, from ${money(fromPrice)}` : ""
     }. Plans are delivered online as a QR code with manual installation details, usually within minutes of payment.`,
     "",
@@ -130,4 +132,28 @@ export async function buildLlmsFullTxt(db: Database, base: string): Promise<stri
     lines.push("");
   }
   return lines.join("\n");
+}
+
+/**
+ * llms.txt / llms-full.txt bodies, cached across requests with the catalog
+ * (same tag, so catalog changes refresh them). AI crawlers fetch these often;
+ * without the cache each fetch reads every published plan from the database.
+ */
+let cachedLlmsBody: ((kind: "short" | "full", base: string) => Promise<string>) | undefined;
+
+export async function getLlmsBody(db: Database, kind: "short" | "full", base: string): Promise<string> {
+  cachedLlmsBody ??= unstable_cache(
+    async (k: "short" | "full", b: string) =>
+      k === "full" ? buildLlmsFullTxt(await getDb(), b) : buildLlmsTxt(await getDb(), b),
+    ["llms-txt-v1"],
+    { tags: [CATALOG_CACHE_TAG], revalidate: 6 * 60 * 60 },
+  );
+  try {
+    return await cachedLlmsBody(kind, base);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("incrementalCache missing")) {
+      return kind === "full" ? buildLlmsFullTxt(db, base) : buildLlmsTxt(db, base);
+    }
+    throw error;
+  }
 }

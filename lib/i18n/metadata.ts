@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { siteUrl } from "@/lib/config";
 import { absoluteLocalizedUrl, languageAlternates } from "./config";
-import { getI18n } from "./server";
 
 interface LocalizedMetadataInput {
   path: string;
@@ -13,8 +12,13 @@ interface LocalizedMetadataInput {
 }
 
 /**
- * Builds page metadata for the active locale. Canonical URLs always point at
- * the locale-prefixed version, while English keeps the unprefixed URL.
+ * Builds page metadata for the active locale.
+ *
+ * Canonical always points at the English (unprefixed) URL regardless of locale.
+ * Product data is English-only across all locales, so localized pages must
+ * defer to English as the canonical to avoid "Duplicate without user-selected
+ * canonical" in GSC. Hreflang tags still cover all four locales so Google can
+ * serve the right language variant to each user.
  */
 export async function localizedMetadata({
   path,
@@ -24,7 +28,6 @@ export async function localizedMetadata({
   robots,
   openGraph,
 }: LocalizedMetadataInput): Promise<Metadata> {
-  const { locale } = await getI18n();
   const resolvedTitle =
     title === undefined
       ? undefined
@@ -44,7 +47,7 @@ export async function localizedMetadata({
     ...(resolvedTitle !== undefined ? { title: resolvedTitle } : {}),
     ...(description ? { description } : {}),
     alternates: {
-      canonical: absoluteLocalizedUrl(path, locale, siteUrl),
+      canonical: absoluteLocalizedUrl(path, "en", siteUrl),
       languages,
     },
     ...(robots ? { robots } : {}),

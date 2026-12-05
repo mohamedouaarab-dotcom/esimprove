@@ -6,7 +6,7 @@ export function LineChart({
   data,
   ariaLabel,
   height = 180,
-  color = "#15803d",
+  color = "var(--chart-line, #15803d)",
 }: {
   data: Point[];
   ariaLabel: string;

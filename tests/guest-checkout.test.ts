@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import type { DatabaseHandle } from "@/lib/db/client";
-import { cryptoPayments, emailEvents, orderAccessTokens, orders, plans, users } from "@/lib/db/schema";
+import { cryptoPayments, emailEvents, orderAccessTokens, orders, payments, plans, users } from "@/lib/db/schema";
 import { addCartItem, getOrCreateCart } from "@/lib/cart";
 import { createCheckout, GUEST_ORDER_ACCESS_DAYS } from "@/lib/checkout";
 import { simulateMockPayment } from "@/lib/payments";
@@ -109,6 +109,49 @@ describe("guest checkout (mock payment and supplier)", () => {
     expect(crypto.userId).toBeNull();
     const order = (await handle.db.select().from(orders).where(eq(orders.id, result.orderId)))[0]!;
     expect(order).toMatchObject({ email: "", paymentStatus: "pending" });
+  });
+
+  it("charges the same stored price for card and crypto (one unified price)", async () => {
+    const cardCart = await guestCart();
+    const card = await createCheckout(handle.db, {
+      cartToken: cardCart.token,
+      idempotencyKey: "same-price-card",
+    });
+    const cryptoCart = await guestCart();
+    const crypto = await createCheckout(handle.db, {
+      cartToken: cryptoCart.token,
+      idempotencyKey: "same-price-crypto",
+      paymentMethod: "crypto",
+    });
+
+    // The plan's stored price drives both payment methods.
+    const plan = await handle.db.query.plans.findFirst({ where: eq(plans.supplierKey, "mock") });
+    expect(card.totalMinor).toBe(plan!.priceMinor);
+    expect(crypto.totalMinor).toBe(plan!.priceMinor);
+
+    const cardOrder = (await handle.db.select().from(orders).where(eq(orders.id, card.orderId)))[0]!;
+    const cryptoOrder = (await handle.db.select().from(orders).where(eq(orders.id, crypto.orderId)))[0]!;
+    expect(cryptoOrder.subtotalMinor).toBe(cardOrder.subtotalMinor);
+    expect(cryptoOrder.totalMinor).toBe(cardOrder.totalMinor);
+    expect(cryptoOrder.currency).toBe(cardOrder.currency);
+
+    const cardPayment = (await handle.db.select().from(payments).where(eq(payments.id, card.paymentId)))[0]!;
+    const cryptoPayment = (
+      await handle.db.select().from(payments).where(eq(payments.id, crypto.paymentId))
+    )[0]!;
+    expect(cardPayment).toMatchObject({ provider: "mock", amountMinor: card.totalMinor, currency: cardOrder.currency });
+    expect(cryptoPayment).toMatchObject({ provider: "crypto", amountMinor: card.totalMinor, currency: cardOrder.currency });
+
+    // The USDT request reserves the same order total; only a sub-cent
+    // uniqueness suffix (< $0.01) is added, never a different price.
+    const cryptoRow = (
+      await handle.db.select().from(cryptoPayments).where(eq(cryptoPayments.id, crypto.cryptoPaymentId!))
+    )[0]!;
+    expect(cryptoRow.originalAmountMinor).toBe(card.totalMinor);
+    expect(cryptoRow.originalCurrency).toBe(cardOrder.currency);
+    const suffixRaw = BigInt(cryptoRow.amountRaw) - BigInt(cryptoRow.originalAmountMinor) * 10n ** 16n;
+    expect(suffixRaw).toBeGreaterThan(0n);
+    expect(suffixRaw).toBeLessThanOrEqual(99n * 10n ** 14n);
   });
 
   it("opens a guest order only with its own secret token", async () => {

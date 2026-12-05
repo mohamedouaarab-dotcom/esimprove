@@ -7,7 +7,7 @@ import {
   blogCategories,
   blogTags,
 } from "@/lib/db/schema";
-import { getDestinations, getPlans, getRegions } from "@/lib/catalog";
+import { getCatalogSyncTimestamp, getDestinations, getRegions } from "@/lib/catalog";
 import { loadSeoSettings } from "@/lib/seo";
 import { siteUrl } from "@/lib/config";
 import { absoluteLocalizedUrl, languageAlternates } from "@/lib/i18n/config";
@@ -28,7 +28,6 @@ export const SITEMAP_STATIC_PATHS = [
   "/destinations",
   "/regions",
   "/plans",
-  "/search",
   "/about",
   "/contact",
   "/compatibility",
@@ -42,7 +41,6 @@ export const SITEMAP_STATIC_PATHS = [
   "/legal/cookies",
   "/legal/faq",
   "/legal/accessibility",
-  "/privacy/request",
   "/blog",
 ] as const;
 
@@ -55,17 +53,20 @@ export function sitemapAlternates(path: string, base: string): { languages: Reco
   return { languages };
 }
 
+// Stable lastmod for pages whose content changes rarely (legal, about, etc.).
+// Avoid "right now" so Google doesn't learn to ignore the date.
+const STATIC_CONTENT_DATE = new Date("2026-01-01T00:00:00Z");
+
 export async function buildSitemap(db: Database): Promise<MetadataRoute.Sitemap> {
-  const [regions, destinations, plans, settings] = await Promise.all([
+  const [regions, destinations, settings, catalogLastMod] = await Promise.all([
     getRegions(db),
     getDestinations(db),
-    // Every published plan: each is a real, purchasable product page.
-    getPlans(db, { limit: 20_000 }),
     loadSeoSettings(db),
+    getCatalogSyncTimestamp(db),
   ]);
   const base = (settings.canonicalBase || siteUrl).replace(/\/+$/, "");
-  const now = new Date();
 
+  const now = new Date();
   const staticPaths = SITEMAP_STATIC_PATHS;
   const latestEditorialUpdate = new Date(
     `${EDITORIAL_ARTICLES.map((article) => article.updatedAt).sort().at(-1)}T00:00:00Z`,
@@ -126,35 +127,37 @@ export async function buildSitemap(db: Database): Promise<MetadataRoute.Sitemap>
     ...staticPaths.map((path) => ({
       url: `${base}${path}`,
       ...(isBlogPath(path) ? {} : { alternates: sitemapAlternates(path, base) }),
-      lastModified: path === "/blog" ? latestEditorialUpdate : now,
+      lastModified:
+        path === "/blog"
+          ? latestEditorialUpdate
+          : path === "" || path === "/destinations" || path === "/regions" || path === "/plans"
+            ? (catalogLastMod ?? STATIC_CONTENT_DATE)
+            : STATIC_CONTENT_DATE,
       changeFrequency: "weekly" as const,
       priority: path === "" ? 1 : 0.7,
     })),
     ...regions.map((region) => ({
       url: `${base}/regions/${region.slug}`,
       alternates: sitemapAlternates(`/regions/${region.slug}`, base),
-      lastModified: now,
+      ...(catalogLastMod ? { lastModified: catalogLastMod } : {}),
       changeFrequency: "weekly" as const,
       priority: 0.7,
     })),
     ...destinations.map((destination) => ({
       url: `${base}/destinations/${destination.slug}`,
       alternates: sitemapAlternates(`/destinations/${destination.slug}`, base),
-      lastModified: now,
+      ...(catalogLastMod ? { lastModified: catalogLastMod } : {}),
       changeFrequency: "weekly" as const,
       priority: 0.8,
     })),
-    ...plans.map((plan) => ({
-      url: `${base}/plans/${plan.slug}`,
-      alternates: sitemapAlternates(`/plans/${plan.slug}`, base),
-      lastModified: now,
-      changeFrequency: "weekly" as const,
-      priority: 0.6,
-    })),
+    // Plan pages (/plans/…) are excluded: 3,000+ near-duplicate product pages
+    // dilute crawl budget away from the 245 destination pages that rank. They
+    // are noindexed at the page level and kept out of the sitemap.
     ...guides.map((guide) => ({
       url: `${base}/guides/${guide.slug}`,
       alternates: sitemapAlternates(`/guides/${guide.slug}`, base),
-      lastModified: now,
+      // Guides are static content; use a stable date rather than request time.
+      lastModified: new Date("2026-10-01T00:00:00Z"),
       changeFrequency: "monthly" as const,
       priority: 0.6,
     })),

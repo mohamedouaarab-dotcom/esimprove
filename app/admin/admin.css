@@ -36,6 +36,7 @@
   --a-muted: #64748b;
   --a-radius: 14px;
   --a-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.04);
+  --chart-line: #15803d;
   display: grid;
   grid-template-columns: 262px minmax(0, 1fr);
   min-height: 100vh;
@@ -1189,4 +1190,237 @@
   font-size: 0.8rem;
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* ==========================================================================
+   Admin light/dark theme
+   The attribute is applied before paint by the initializer in app/layout.tsx.
+   These rules only load with the admin stylesheet, so the storefront keeps its
+   existing light theme.
+   ========================================================================== */
+html[data-admin-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e5e7eb;
+  --ink-soft: #a1a9b8;
+  --ink-faint: #8b93a3;
+  --paper: #0b1020;
+  --surface: #111827;
+  --surface-soft: #0f172a;
+  --line: #253044;
+  --line-strong: #334155;
+  --teal-800: #86efac;
+  --teal-700: #4ade80;
+  --teal-600: #22c55e;
+  --teal-500: #4ade80;
+  --teal-100: rgba(34, 197, 94, 0.15);
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.14);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --gold: #fbbf24;
+  --gold-soft: rgba(251, 191, 36, 0.14);
+  --coral: #f87171;
+  --coral-soft: rgba(248, 113, 113, 0.14);
+  --violet: #a78bfa;
+  --violet-soft: rgba(167, 139, 250, 0.14);
+  --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.35);
+  --shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+html[data-admin-theme="dark"] body,
+html[data-admin-theme="dark"] .admin-main {
+  background: #0b1020;
+  color: #e5e7eb;
+}
+html[data-admin-theme="dark"] .admin-shell {
+  --a-navy: #070c18;
+  --a-navy-2: #0f1729;
+  --a-navy-line: rgba(255, 255, 255, 0.1);
+  --a-blue: #60a5fa;
+  --a-blue-dark: #3b82f6;
+  --a-blue-soft: rgba(96, 165, 250, 0.16);
+  --a-green: #4ade80;
+  --a-green-soft: rgba(74, 222, 128, 0.14);
+  --a-red: #f87171;
+  --a-red-soft: rgba(248, 113, 113, 0.14);
+  --a-amber: #fbbf24;
+  --a-amber-soft: rgba(251, 191, 36, 0.14);
+  --a-violet: #a78bfa;
+  --a-violet-soft: rgba(167, 139, 250, 0.14);
+  --a-bg: #0b1020;
+  --a-card: #111827;
+  --a-border: #253044;
+  --a-text: #e5e7eb;
+  --a-muted: #9aa4b5;
+  --a-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.25);
+  --chart-line: #4ade80;
+}
+html[data-admin-theme="dark"] .as-header {
+  background: rgba(11, 16, 32, 0.92);
+}
+html[data-admin-theme="dark"] .as-search,
+html[data-admin-theme="dark"] .as-env,
+html[data-admin-theme="dark"] .as-profile-menu,
+html[data-admin-theme="dark"] .as-search kbd,
+html[data-admin-theme="dark"] .ov-range,
+html[data-admin-theme="dark"] .ov-icon-button,
+html[data-admin-theme="dark"] .ov-kpi,
+html[data-admin-theme="dark"] .ov-card,
+html[data-admin-theme="dark"] .ov-action,
+html[data-admin-theme="dark"] .ov-test-button,
+html[data-admin-theme="dark"] .admin-shell .table-wrap,
+html[data-admin-theme="dark"] .admin-shell .button-secondary,
+html[data-admin-theme="dark"] .admin-shell .chip,
+html[data-admin-theme="dark"] .admin-shell .search,
+html[data-admin-theme="dark"] .ac-tooltip,
+html[data-admin-theme="dark"] .analytics-consent {
+  background: #111827;
+  border-color: var(--a-border);
+  color: var(--a-text);
+}
+html[data-admin-theme="dark"] .as-icon-button {
+  color: var(--a-muted);
+}
+html[data-admin-theme="dark"] .as-icon-button:hover,
+html[data-admin-theme="dark"] .as-profile-menu a:hover,
+html[data-admin-theme="dark"] .as-profile-menu button:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+html[data-admin-theme="dark"] .as-bell-dot {
+  box-shadow: 0 0 0 2px #111827;
+}
+html[data-admin-theme="dark"] .admin-shell .data-table th {
+  background: #0f172a;
+  color: #a1a9b8;
+}
+html[data-admin-theme="dark"] .admin-shell .data-table td,
+html[data-admin-theme="dark"] .admin-shell .data-table th,
+html[data-admin-theme="dark"] .ov-funnel-table td,
+html[data-admin-theme="dark"] .ov-legend-table td {
+  border-bottom-color: #253044;
+}
+html[data-admin-theme="dark"] .admin-shell .data-table tbody tr:hover {
+  background: rgba(96, 165, 250, 0.07);
+}
+html[data-admin-theme="dark"] .admin-shell .button,
+html[data-admin-theme="dark"] .admin-shell .btn-primary,
+html[data-admin-theme="dark"] .admin-shell .chip-active,
+html[data-admin-theme="dark"] .as-nav-link.is-active,
+html[data-admin-theme="dark"] .ov-seg a.is-active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
+html[data-admin-theme="dark"] .admin-shell .button:hover,
+html[data-admin-theme="dark"] .admin-shell .btn-primary:hover {
+  background: #1d4ed8;
+}
+html[data-admin-theme="dark"] .admin-shell .btn-secondary {
+  background: #111827;
+  border-color: var(--a-border);
+  color: var(--a-text);
+}
+html[data-admin-theme="dark"] .admin-shell .btn-secondary:hover {
+  background: #1a2437;
+  color: #f8fafc;
+}
+html[data-admin-theme="dark"] .admin-shell .badge-draft,
+html[data-admin-theme="dark"] .admin-shell .badge-neutral {
+  background: #1f2937;
+  color: #cbd5e1;
+}
+html[data-admin-theme="dark"] .admin-shell .stat-warn {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.08);
+}
+html[data-admin-theme="dark"] .admin-shell .form-error {
+  border-color: rgba(248, 113, 113, 0.4);
+}
+html[data-admin-theme="dark"] .admin-shell .button-secondary:hover {
+  background: #1a2437;
+  color: #f8fafc;
+}
+html[data-admin-theme="dark"] .admin-shell .button-ghost:hover {
+  background: rgba(96, 165, 250, 0.16);
+  color: #bfdbfe;
+}
+html[data-admin-theme="dark"] .ov-range,
+html[data-admin-theme="dark"] .ov-icon-button,
+html[data-admin-theme="dark"] .ov-seg a,
+html[data-admin-theme="dark"] .ov-kpi-label,
+html[data-admin-theme="dark"] .ov-attention-summary,
+html[data-admin-theme="dark"] .ac-legend {
+  color: #cbd5e1;
+}
+html[data-admin-theme="dark"] .ov-seg {
+  background: #0f172a;
+  border-color: #253044;
+}
+html[data-admin-theme="dark"] .ov-bar,
+html[data-admin-theme="dark"] .ov-flag-blank,
+html[data-admin-theme="dark"] .ac-donut-track {
+  background: #1f2937;
+  stroke: #1f2937;
+}
+html[data-admin-theme="dark"] .ov-attention.has-items {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: linear-gradient(180deg, rgba(248, 113, 113, 0.12), #111827 65%);
+}
+html[data-admin-theme="dark"] .ov-attention h2,
+html[data-admin-theme="dark"] .ov-wait {
+  color: #fca5a5;
+}
+html[data-admin-theme="dark"] .ov-attention-list li {
+  border-bottom-color: rgba(248, 113, 113, 0.22);
+}
+html[data-admin-theme="dark"] .ov-pill.is-critical,
+html[data-admin-theme="dark"] .ov-status-pill.is-error {
+  background: rgba(248, 113, 113, 0.16);
+  color: #fca5a5;
+}
+html[data-admin-theme="dark"] .ov-pill.is-high,
+html[data-admin-theme="dark"] .ov-status-pill.is-unknown {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fcd34d;
+}
+html[data-admin-theme="dark"] .ov-pill.is-medium {
+  background: #1f2937;
+  color: #cbd5e1;
+}
+html[data-admin-theme="dark"] .ov-status-pill.is-ok {
+  background: rgba(74, 222, 128, 0.16);
+  color: #86efac;
+}
+html[data-admin-theme="dark"] .ov-warn {
+  color: #fdba74;
+}
+html[data-admin-theme="dark"] .ac-grid {
+  stroke: rgba(255, 255, 255, 0.08);
+}
+html[data-admin-theme="dark"] .ac-axis,
+html[data-admin-theme="dark"] .ac-donut-label {
+  fill: #94a3b8;
+}
+html[data-admin-theme="dark"] .ac-dot {
+  stroke: #111827;
+}
+html[data-admin-theme="dark"] .ac-hover-line {
+  stroke: #475569;
+}
+html[data-admin-theme="dark"] .ac-donut-value {
+  fill: #e5e7eb;
+}
+html[data-admin-theme="dark"] .ac-tooltip {
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+html[data-admin-theme="dark"] .as-theme-icon-dark {
+  display: inline-flex;
+}
+html[data-admin-theme="dark"] .as-theme-icon-light {
+  display: none;
+}
+.as-theme-icon {
+  display: inline-flex;
+}
+.as-theme-icon-dark {
+  display: none;
 }

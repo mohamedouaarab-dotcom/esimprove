@@ -1,68 +1,135 @@
 /**
- * Central pricing for supplier-backed eSIM packages: TARGET NET PROFIT.
+ * Central pricing for supplier-backed eSIM packages.
  *
- * Every eSIM must earn at least ESIMPROVE_TARGET_NET_PROFIT_USD (default
- * $3.00) after the supplier cost AND the payment processing fee:
+ * Every eSIM has exactly one customer-facing selling price used for every
+ * payment method. The price satisfies two hard constraints simultaneously:
  *
- *   price = ceil( (cost + targetProfit + feeFixed) / (1 - feePercent/100) )
- *   net   = price - cost - (price × feePercent/100 + feeFixed)  >=  targetProfit
+ *   C1 — NET PROFIT MARGIN ≥ 50%
+ *        Net profit / Price ≥ marginTargetBps / 10 000
+ *        Rearranged: Price ≥ (cost + feeFixed) / ((marginBps − feeBps) / 10 000)
  *
- * Fee assumptions (documented by Whop, https://docs.whop.com/fees.md and
- * /payments-and-billing/fees/regional-fees.md, read 2026-11-25):
- *   card base "2.7% + $0.30" (US, CA, EU, UK, AU) + "1.5% for international
- *   cards". Default = 4.2% + $0.30, i.e. the international-card case, because
- *   eSIM buyers are typically travelling. Domestic cards therefore net a
- *   little more than the target.
+ *   C2 — MINIMUM NET PROFIT ≥ $1.00
+ *        Price × (1 − feeBps/10 000) − cost − feeFixed ≥ minNetProfitMinor
+ *        Rearranged: Price ≥ (cost + feeFixed + minNetProfit) / (1 − feeBps/10 000)
  *
- * NOT included (flagged, account-specific or not per-eSIM; see
- * pricingAssumptions()): regional rates above the base (e.g. Brazil 8% +
- * $0.30), negotiated rates, +1% Whop currency conversion, optional
- * orchestration/billing/tax add-ons, 3DS/Radar per-transaction fees,
- * dispute fees, payout fees (charged per payout, not per sale).
+ * Both are integer ceiling divisions (BigInt) so there is no floating-point
+ * error.  The larger of the two raw ceilings is taken, then rounded UP to the
+ * next price ending in .09.  Rounding up only ever increases the final price,
+ * so the rounded price satisfies both constraints with equal or greater margin.
  *
- * Crypto (USDT BEP-20) has no processor fee for ESIMPROVE (the customer pays
- * network gas), so crypto sales net slightly more than the target.
+ * Net profit (minor units):
+ *   net = price − cost − (price × feeBps / 10 000) − feeFixed
  *
- * The price is ALWAYS recomputed from the stored supplier cost, so repeated
- * synchronization can never compound a margin.
+ * Supplier retailPrice is stored as a reference benchmark in supplierMetadata
+ * but is NEVER used as the selling price.  When retailPrice is below our
+ * required profitable price we price above it.
+ *
+ * Payment fee schedule (Whop, verified 2026-11-25; see docs/ESIM-ACCESS-CATALOG.md):
+ *   card  = 2.7 % + $0.30 domestic; + 1.5 % for international cards
+ *         = 4.2 % + $0.30 worst case — used as the unified fee since eSIM buyers
+ *           are typically travelling.
+ *   crypto = no processor fee for ESIMPROVE; the customer pays the BNB Smart Chain
+ *            network fee; USDT lands in the receiving wallet.
+ * The card fee (worst case) drives the unified price so the target is always
+ * protected whichever method the customer chooses.
+ *
+ * NOT included (flagged, account-specific or not per-eSIM):
+ *   regional card rates (e.g. Brazil 8 % + $0.30), negotiated Whop rates,
+ *   +1 % Whop currency conversion, optional Whop add-ons (orchestration 0.8 %,
+ *   billing 0.5 %, tax 0.5 %/2 %), 3DS/Radar per-transaction fees, dispute fees
+ *   ($15) and payout fees (per payout, not per eSIM).
  */
 
-export const DEFAULT_TARGET_NET_PROFIT_MINOR = 300; // $3.00
-export const DEFAULT_CARD_FEE_PERCENT = 4.2; // 2.7% domestic + 1.5% international (Whop docs)
+export const DEFAULT_MARGIN_TARGET_BPS = 5000; // 50 % net profit margin target
+export const DEFAULT_MIN_NET_PROFIT_MINOR = 100; // $1.00 minimum net profit per eSIM
+export const DEFAULT_CARD_FEE_PERCENT = 4.2; // 2.7 % domestic + 1.5 % international (Whop docs)
 export const DEFAULT_CARD_FEE_FIXED_MINOR = 30; // $0.30 (Whop docs)
 
+/** Cents value every selling price ends with (prices end in `.09`). */
+export const PRICE_ENDING_CENTS = 9;
+
 export interface PricingPolicy {
-  targetNetProfitMinor: number;
-  /** Fee percentage in basis points (4.2% -> 420). */
+  /**
+   * Minimum net profit margin target, in basis points (50 % → 5000).
+   * Constraint: net profit / price ≥ marginTargetBps / 10 000.
+   */
+  marginTargetBps: number;
+  /**
+   * Absolute minimum net profit per eSIM, in minor units ($1.00 → 100).
+   * Constraint: net profit ≥ minNetProfitMinor.
+   */
+  minNetProfitMinor: number;
+  /**
+   * Highest applicable processing fee percentage, in basis points.
+   * 4.2 % → 420.  Must be below marginTargetBps.
+   */
   feeBps: number;
+  /** Fixed per-transaction fee from the payment processor, in minor units. */
   feeFixedMinor: number;
 }
 
 function parseUsdMinor(raw: string, name: string): number {
-  if (!/^\d{1,6}(\.\d{1,2})?$/.test(raw)) throw new Error(`${name} must be a USD amount such as 3.00`);
+  if (!/^\d{1,6}(\.\d{1,2})?$/.test(raw)) throw new Error(`${name} must be a USD amount such as 1.00`);
   const [whole, fraction = ""] = raw.split(".");
   return Number(whole) * 100 + Number((fraction + "00").slice(0, 2));
 }
 
 function parsePercentBps(raw: string, name: string): number {
-  if (!/^\d{1,2}(\.\d{1,2})?$/.test(raw)) throw new Error(`${name} must be a percentage such as 4.2`);
+  if (!/^\d{1,2}(\.\d{1,2})?$/.test(raw)) throw new Error(`${name} must be a percentage such as 50`);
   const bps = Math.round(Number(raw) * 100);
   if (bps >= 5000) throw new Error(`${name} must be below 50`);
   return bps;
 }
 
+function parseMarginBps(raw: string, name: string): number {
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(raw)) throw new Error(`${name} must be a percentage such as 50`);
+  const bps = Math.round(Number(raw) * 100);
+  if (bps <= 0 || bps > 9500) throw new Error(`${name} must be between 0 and 95`);
+  return bps;
+}
+
+/**
+ * Pricing policy from the environment.
+ *
+ * Environment variables:
+ *   ESIMPROVE_MARGIN_TARGET_PCT   — net profit margin target (default: 50)
+ *   ESIMPROVE_MIN_NET_PROFIT_USD  — absolute minimum net profit (default: 1.00)
+ *   ESIMPROVE_CARD_FEE_PERCENT    — card fee percentage (default: 4.2)
+ *   ESIMPROVE_CARD_FEE_FIXED_USD  — card fee fixed component (default: 0.30)
+ *
+ * Legacy variables ESIMPROVE_PROFIT_FLOOR_USD and ESIMPROVE_PROFIT_PERCENT are
+ * no longer read; the new variables must be set explicitly if the defaults need
+ * to be changed.
+ */
 export function pricingPolicy(env: NodeJS.ProcessEnv = process.env): PricingPolicy {
-  const profit = (env.ESIMPROVE_TARGET_NET_PROFIT_USD ?? "").trim();
-  const pct = (env.ESIMPROVE_CARD_FEE_PERCENT ?? "").trim();
-  const fixed = (env.ESIMPROVE_CARD_FEE_FIXED_USD ?? "").trim();
+  const marginRaw = (env.ESIMPROVE_MARGIN_TARGET_PCT ?? "").trim();
+  const minProfitRaw = (env.ESIMPROVE_MIN_NET_PROFIT_USD ?? "").trim();
+  const cardPctRaw = (env.ESIMPROVE_CARD_FEE_PERCENT ?? "").trim();
+  const cardFixedRaw = (env.ESIMPROVE_CARD_FEE_FIXED_USD ?? "").trim();
+
+  const feeBps = cardPctRaw
+    ? parsePercentBps(cardPctRaw, "ESIMPROVE_CARD_FEE_PERCENT")
+    : Math.round(DEFAULT_CARD_FEE_PERCENT * 100);
+
+  const marginTargetBps = marginRaw
+    ? parseMarginBps(marginRaw, "ESIMPROVE_MARGIN_TARGET_PCT")
+    : DEFAULT_MARGIN_TARGET_BPS;
+
+  if (feeBps >= marginTargetBps) {
+    throw new Error(
+      `ESIMPROVE_CARD_FEE_PERCENT (${feeBps / 100} %) must be below ESIMPROVE_MARGIN_TARGET_PCT (${marginTargetBps / 100} %)`,
+    );
+  }
+
   return {
-    targetNetProfitMinor: profit
-      ? parseUsdMinor(profit, "ESIMPROVE_TARGET_NET_PROFIT_USD")
-      : DEFAULT_TARGET_NET_PROFIT_MINOR,
-    feeBps: pct
-      ? parsePercentBps(pct, "ESIMPROVE_CARD_FEE_PERCENT")
-      : Math.round(DEFAULT_CARD_FEE_PERCENT * 100),
-    feeFixedMinor: fixed ? parseUsdMinor(fixed, "ESIMPROVE_CARD_FEE_FIXED_USD") : DEFAULT_CARD_FEE_FIXED_MINOR,
+    marginTargetBps,
+    minNetProfitMinor: minProfitRaw
+      ? parseUsdMinor(minProfitRaw, "ESIMPROVE_MIN_NET_PROFIT_USD")
+      : DEFAULT_MIN_NET_PROFIT_MINOR,
+    feeBps,
+    feeFixedMinor: cardFixedRaw
+      ? parseUsdMinor(cardFixedRaw, "ESIMPROVE_CARD_FEE_FIXED_USD")
+      : DEFAULT_CARD_FEE_FIXED_MINOR,
   };
 }
 
@@ -76,22 +143,73 @@ export function pricingConfigurationProblems(env: NodeJS.ProcessEnv = process.en
   }
 }
 
-/** Selling price (minor units) that guarantees the target net profit. Rounds UP. */
-export function sellingPriceFromCost(costMinor: number, policy: PricingPolicy = pricingPolicy()): number {
+function assertCost(costMinor: number): void {
   if (!Number.isSafeInteger(costMinor) || costMinor <= 0) {
     throw new Error("costMinor must be a positive integer in minor units");
   }
-  const numerator = BigInt(costMinor + policy.targetNetProfitMinor + policy.feeFixedMinor) * 10_000n;
-  const denominator = BigInt(10_000 - policy.feeBps);
-  const price = (numerator + denominator - 1n) / denominator; // ceil
-  if (price > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Price exceeds safe integer range");
-  return Number(price);
 }
 
-/** Net profit (minor units, may be fractional cents) for a card sale at `priceMinor`. */
+/** Rounds a minor-unit price UP to the next value ending in `.09`. Never rounds down. */
+export function roundUpToNineCentPrice(priceMinor: number): number {
+  if (!Number.isSafeInteger(priceMinor) || priceMinor < 0) {
+    throw new Error("priceMinor must be a non-negative integer in minor units");
+  }
+  const remainder = priceMinor % 100;
+  if (remainder === PRICE_ENDING_CENTS) return priceMinor;
+  const addition = (PRICE_ENDING_CENTS - remainder + 100) % 100;
+  return priceMinor + addition;
+}
+
+/**
+ * Selling price (minor units) that satisfies both pricing constraints, then
+ * rounded UP to end in `.09`.
+ *
+ * C1 — margin constraint (net profit / price ≥ marginTargetBps / 10 000):
+ *       minC1 = ⌈ (cost + feeFixed) × 10 000 / (marginTargetBps − feeBps) ⌉
+ *
+ * C2 — absolute net profit constraint (net profit ≥ minNetProfitMinor):
+ *       minC2 = ⌈ (cost + feeFixed + minNetProfit) × 10 000 / (10 000 − feeBps) ⌉
+ *
+ * price = roundUpToNineCentPrice(max(minC1, minC2))
+ *
+ * Both ceilings use BigInt to avoid floating-point rounding errors.
+ * Rounding to .09 only ever increases the price, so both constraints remain
+ * satisfied after rounding.
+ */
+export function sellingPriceFromCost(costMinor: number, policy: PricingPolicy = pricingPolicy()): number {
+  assertCost(costMinor);
+
+  const { marginTargetBps, feeBps, feeFixedMinor, minNetProfitMinor } = policy;
+  if (feeBps >= marginTargetBps) {
+    throw new Error("feeBps must be below marginTargetBps");
+  }
+
+  // C1: price ≥ (cost + feeFixed) × 10 000 / (marginTargetBps − feeBps)
+  const numerC1 = BigInt(costMinor + feeFixedMinor) * 10_000n;
+  const denomC1 = BigInt(marginTargetBps - feeBps);
+  const c1 = (numerC1 + denomC1 - 1n) / denomC1; // ceil
+
+  // C2: price ≥ (cost + feeFixed + minNetProfit) × 10 000 / (10 000 − feeBps)
+  const numerC2 = BigInt(costMinor + feeFixedMinor + minNetProfitMinor) * 10_000n;
+  const denomC2 = BigInt(10_000 - feeBps);
+  if (denomC2 <= 0n) throw new Error("feeBps must be below 10000");
+  const c2 = (numerC2 + denomC2 - 1n) / denomC2; // ceil
+
+  const unrounded = c1 > c2 ? c1 : c2;
+  if (unrounded > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Price exceeds safe integer range");
+  return roundUpToNineCentPrice(Number(unrounded));
+}
+
+/** Net profit (minor units) for a card sale at `priceMinor`. May include fractional cents. */
 export function netProfitMinor(priceMinor: number, costMinor: number, policy: PricingPolicy = pricingPolicy()): number {
   const fee = (priceMinor * policy.feeBps) / 10_000 + policy.feeFixedMinor;
   return priceMinor - costMinor - fee;
+}
+
+/** Net profit margin (0–1) for a sale at `priceMinor`. */
+export function netProfitMargin(priceMinor: number, costMinor: number, policy: PricingPolicy = pricingPolicy()): number {
+  if (priceMinor <= 0) return 0;
+  return netProfitMinor(priceMinor, costMinor, policy) / priceMinor;
 }
 
 /** Effective markup over cost in basis points (informational; stored on plans). */
@@ -102,8 +220,14 @@ export function effectiveMarkupBps(priceMinor: number, costMinor: number): numbe
 /** Fees deliberately not built into prices; shown in reports and docs. */
 export function pricingAssumptions(policy: PricingPolicy = pricingPolicy()) {
   return {
-    targetNetProfitUsd: policy.targetNetProfitMinor / 100,
+    pricingRule: `50% NET MARGIN and $${(policy.minNetProfitMinor / 100).toFixed(2)} minimum net profit — both constraints satisfied`,
+    marginTarget: `${policy.marginTargetBps / 100}% of selling price`,
+    minNetProfit: `$${(policy.minNetProfitMinor / 100).toFixed(2)} per eSIM`,
+    priceRounding: "up to the next price ending in .09",
+    unifiedPriceBasis: "the same stored price for card and crypto; card is the highest-cost method",
     cardFeeIncluded: `${policy.feeBps / 100}% + $${(policy.feeFixedMinor / 100).toFixed(2)} per card payment`,
+    cryptoFeeIncluded: "none (the customer pays the network gas)",
+    retailPriceRole: "stored as a reference/competitor benchmark in supplierMetadata; never used as the selling price",
     notIncluded: [
       "Regional card rates above the base (e.g. 2.9%/4.9%/8% + $0.30 in some Latin American countries)",
       "Negotiated or account-specific Whop rates",

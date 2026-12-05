@@ -54,7 +54,7 @@ export default async function DestinationsPage({
             className={`badge ${region === item.slug ? "badge-success" : "badge-neutral"}`}
             href={href(`/destinations?region=${encodeURIComponent(item.slug)}`)}
           >
-            {item.name}
+            {t(`region.${item.slug}`)}
           </Link>
         ))}
       </nav>

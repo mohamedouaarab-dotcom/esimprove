@@ -15,6 +15,7 @@ import { newId } from "@/lib/ids";
 import { onlineCheckoutAvailable, paymentProviderKey } from "@/lib/config";
 import { AlertIcon, ArrowRight, LockIcon, ShieldIcon, UserIcon } from "@/components/icons";
 import { getI18n } from "@/lib/i18n/server";
+import { localizedCountryName } from "@/lib/i18n/config";
 import { localizedMetadata } from "@/lib/i18n/metadata";
 import { demoPlan, demoProductEnabled } from "@/lib/demo-plan";
 import { loadCryptoPaymentConfig } from "@/lib/payments/crypto/config";
@@ -242,7 +243,7 @@ export default async function CheckoutPage({
               <div className="summary-row" key={line.id}>
                 <span>
                   {t("checkout.planLine", {
-                    country: line.destinationName,
+                    country: localizedCountryName(line.countryCode, locale, line.destinationName),
                     data: formatData(line.dataMb),
                     count: line.quantity,
                   })}

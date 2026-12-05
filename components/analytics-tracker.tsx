@@ -14,6 +14,7 @@ import {
   type StoredConsent,
 } from "@/lib/legal";
 import { browserPrivacySignalsBlockAnalytics } from "@/lib/privacy-signals";
+import { capturePostHogEvent, setPostHogConsent } from "@/lib/observability/posthog-client";
 import { minimizedReferrer, attributionReferrer } from "@/lib/referrer";
 import { splitLocalePath } from "@/lib/i18n/config";
 import { useI18n } from "@/components/i18n-provider";
@@ -590,6 +591,12 @@ export function AnalyticsTracker({ consentVersion }: { consentVersion: string })
   const consented = consentIsAnalyticsGranted(stored, consentVersion);
   const lastPage = useRef<string | null>(null);
 
+  // Initialize or opt out PostHog whenever the consent decision changes. The
+  // controller loads the SDK lazily and never before consent.
+  useEffect(() => {
+    setPostHogConsent(consented);
+  }, [consented]);
+
   useEffect(() => {
     if (!consented || !pathname) return;
     if (lastPage.current === pathname) return;
@@ -602,6 +609,9 @@ export function AnalyticsTracker({ consentVersion }: { consentVersion: string })
     const funnelStep = FUNNEL_STEPS.find((step) => step.match(base));
     if (funnelStep) {
       void sendEvents([{ type: funnelStep.type, path: funnelStep.path }], funnelStep.path, consentVersion);
+      if (funnelStep.type === "checkout_started") {
+        capturePostHogEvent("checkout_started", { path: funnelStep.path });
+      }
       return;
     }
     if (isPrivatePath(base)) return;
@@ -621,6 +631,20 @@ export function AnalyticsTracker({ consentVersion }: { consentVersion: string })
       events.push({ type: "destination_viewed", path: pathname });
     }
     void sendEvents(events, pathname, consentVersion);
+
+    // PostHog mirrors the same public-page decisions. The pathname (not the
+    // full URL) and title are sent; query strings are stripped by the SDK hook.
+    capturePostHogEvent("$pageview", {
+      path: pathname,
+      title: document.title,
+      $current_url: `${window.location.origin}${pathname}`,
+    });
+    if (base.startsWith("/plans/")) {
+      capturePostHogEvent("plan_viewed", { path: pathname });
+    }
+    if (base.startsWith("/destinations/")) {
+      capturePostHogEvent("destination_viewed", { path: pathname });
+    }
   }, [pathname, consented, consentVersion]);
 
   // Scroll milestones: at most four events per page view (25/50/75/90%),
@@ -670,6 +694,7 @@ export function AnalyticsTracker({ consentVersion }: { consentVersion: string })
         const method = options?.metadata?.method;
         if (method !== "card" && method !== "crypto") return;
         void sendEvents([{ type, path: "/checkout", metadata: { method } }], "/checkout", consentVersion);
+        capturePostHogEvent("payment_method_selected", { method });
         return;
       }
       if (!pathname || isPrivatePath(splitLocalePath(pathname).pathname)) return;
@@ -725,7 +750,24 @@ export function AnalyticsTracker({ consentVersion }: { consentVersion: string })
 
     function onSubmit(event: Event) {
       const form = event.target as HTMLFormElement | null;
-      if (!form?.matches("[data-analytics-search]")) return;
+      if (!form) return;
+
+      // Add-to-cart forms are marked explicitly so the event is captured once
+      // per submit without inspecting translated button text.
+      if (form.matches("[data-analytics-cart-add]")) {
+        const data = new FormData(form);
+        const rawQuantity = Number(data.get("quantity") ?? 1);
+        const quantity = Number.isFinite(rawQuantity)
+          ? Math.min(Math.max(Math.trunc(rawQuantity), 1), 10)
+          : 1;
+        const planId = String(data.get("planId") ?? "").slice(0, 100);
+        capturePostHogEvent("cart_item_added", {
+          quantity,
+          ...(planId ? { plan_id: planId } : {}),
+        });
+      }
+
+      if (!form.matches("[data-analytics-search]")) return;
       void sendEvents(
         [
           {

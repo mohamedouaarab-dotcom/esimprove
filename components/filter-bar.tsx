@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { DestinationSummary, RegionSummary } from "@/lib/catalog";
 import { getI18n } from "@/lib/i18n/server";
+import { localizedCountryName } from "@/lib/i18n/config";
 
 export interface PlanFilterValues {
   q?: string;
@@ -23,7 +24,7 @@ export async function FilterBar({
   values: PlanFilterValues;
   action?: string;
 }) {
-  const { t, href } = await getI18n();
+  const { t, href, locale } = await getI18n();
 
   return (
     <form
@@ -49,7 +50,7 @@ export async function FilterBar({
             <option value="">{t("catalog.allRegions")}</option>
             {regions.map((region) => (
               <option key={region.id} value={region.slug}>
-                {region.name}
+                {t(`region.${region.slug}`)}
               </option>
             ))}
           </select>
@@ -64,7 +65,7 @@ export async function FilterBar({
             <option value="">{t("catalog.filterAllDestinations")}</option>
             {destinations.map((destination) => (
               <option key={destination.id} value={destination.slug}>
-                {destination.name}
+                {localizedCountryName(destination.countryCode, locale, destination.name)}
               </option>
             ))}
           </select>

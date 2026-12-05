@@ -20,6 +20,7 @@ import {
   getDemoOrderValue,
   getOrdersSeries,
   getRegistrationsSeries,
+  getVerifiedRevenue,
   listCustomers,
   resolveCommerceRange,
 } from "@/lib/analytics-commerce";
@@ -92,6 +93,7 @@ beforeAll(async () => {
     status: "paid", paymentStatus, fulfillmentStatus: "not_started",
     subtotalMinor: totalMinor, taxMinor: 0, totalMinor, currency,
     idempotencyKey: `idem-${id}`, termsVersion: "2026-01-01", isDemo: true,
+    paidAt: paymentStatus === "paid" ? createdAt : null,
     createdAt, updatedAt: createdAt,
   });
   await handle.db.insert(orders).values([
@@ -216,6 +218,32 @@ describe("getDemoOrderValue", () => {
     expect(value.totalMinor).toBe(1000 + 700 + 2000);
     const usd = value.byCurrency.find((row) => row.currency === "USD");
     expect(usd?.totalMinor).toBe(1700);
+  });
+});
+
+describe("getVerifiedRevenue", () => {
+  it("uses paid-like statuses and the verified paidAt timestamp", async () => {
+    const range = {
+      from: new Date(todayUtc.getTime() - 6 * 86_400_000),
+      to: new Date(utcNow.getTime() + 86_400_000),
+    };
+    const revenue = await getVerifiedRevenue(handle.db, range);
+
+    expect(revenue.byCurrency).toEqual([
+      { currency: "USD", totalMinor: 1700, orders: 2, demoOrders: 2, liveOrders: 0 },
+    ]);
+    expect(revenue.totalOrders).toBe(2);
+    expect(revenue.totalMinor).toBe(1700);
+  });
+
+  it("excludes paid orders whose paidAt is outside the window", async () => {
+    const range = {
+      from: new Date(todayUtc.getTime() - 30 * 86_400_000),
+      to: new Date(todayUtc.getTime() - 20 * 86_400_000),
+    };
+    const revenue = await getVerifiedRevenue(handle.db, range);
+    expect(revenue.byCurrency).toEqual([]);
+    expect(revenue.totalOrders).toBe(0);
   });
 });
 

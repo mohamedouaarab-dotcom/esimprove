@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
 import { SUPERSEDED_GUIDES } from "./lib/editorial/index";
 import { CHECKOUT_PAYMENT_PERMISSIONS_POLICY } from "./lib/security-headers";
 
@@ -60,10 +61,20 @@ const nextConfig: NextConfig = {
             : []),
         ],
       },
-      // The card payment step embeds Whop's form, which offers Apple Pay and
-      // Google Pay through the browser Payment Request API. Allow it only
-      // here (last matching rule wins), for our page and Whop's frame.
-      ...["/checkout/pay/:path*", "/:locale(fr|es|ar)/checkout/pay/:path*"].map((source) => ({
+      // The card payment step embeds Whop's form, which initializes through the
+      // browser Payment Request API (Apple Pay / Google Pay). The payment page is
+      // reached from /checkout by `redirect()` inside a server action, which is a
+      // CLIENT-side navigation: no new document is fetched, so the customer keeps
+      // the permissions of the page they started on. Granting the permission only
+      // on /checkout/pay would leave the embedded form blocked on first load
+      // (same reasoning as `whopElementsFor()` in proxy.ts, which already covers
+      // the whole funnel for the CSP). Last matching rule wins.
+      ...[
+        "/checkout",
+        "/:locale(fr|es|ar)/checkout",
+        "/checkout/pay/:path*",
+        "/:locale(fr|es|ar)/checkout/pay/:path*",
+      ].map((source) => ({
         source,
         headers: [
           {
@@ -76,5 +87,16 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withSentryConfig(nextConfig, {
+  org: process.env.SENTRY_ORG?.trim() || undefined,
+  project: process.env.SENTRY_PROJECT?.trim() || undefined,
+  authToken: process.env.SENTRY_AUTH_TOKEN?.trim() || undefined,
+  // Source-map upload is opt-in. Without an auth token the build must not fail
+  // or print noisy warnings; errors still report with minified stacks.
+  sourcemaps: {
+    disable: !process.env.SENTRY_AUTH_TOKEN?.trim(),
+  },
+  silent: true,
+  widenClientFileUpload: false,
+});
 

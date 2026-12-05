@@ -106,7 +106,16 @@ export async function generateMetadata(): Promise<Metadata> {
       ? { index: false, follow: false, nocache: true }
       : settings?.indexDefault === false
         ? { index: false, follow: false }
-        : { index: true, follow: true },
+        : {
+            index: true,
+            follow: true,
+            googleBot: {
+              index: true,
+              follow: true,
+              "max-image-preview": "large",
+              "max-snippet": -1,
+            },
+          },
     openGraph: {
       title: ogTitle,
       description: ogDescription,
@@ -143,8 +152,17 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       lang={descriptor.htmlLang}
       dir={descriptor.dir}
       className={manrope.variable}
+      suppressHydrationWarning
     >
       <body>
+        {/* Applies the persisted admin-only theme before the first paint. The
+            storefront never receives the attribute. */}
+        <script
+          nonce={nonce}
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var p=location.pathname;if(!/^\\/(?:[a-z]{2}\\/)?admin(?:\\/|$)/.test(p))return;var s=localStorage.getItem("es_admin_theme");var d=s==="dark"||(s!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-admin-theme",d?"dark":"light")}catch(e){}})()`,
+          }}
+        />
         <I18nProvider
           locale={i18n.locale}
           dir={i18n.dir}

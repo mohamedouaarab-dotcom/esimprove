@@ -7,7 +7,7 @@ import { getPublishedArticleBySlug, getRelatedArticles } from "@/lib/blog";
 import { loadSeoSettings, buildArticleJsonLd, buildBreadcrumbJsonLd } from "@/lib/seo";
 import { noIndex, siteUrl } from "@/lib/config";
 import { getI18n } from "@/lib/i18n/server";
-import { localeIntl } from "@/lib/i18n/config";
+import { localeIntl, locales, localeDescriptors } from "@/lib/i18n/config";
 import { getEditorialArticle } from "@/lib/editorial";
 import { editorialArticleMetadata, EditorialArticlePage } from "@/components/blog/editorial-article-page";
 
@@ -29,16 +29,33 @@ export async function generateMetadata({
   const article = await getPublishedArticleBySlug(db, slug);
   if (!article) notFound();
 
+  const { locale } = await getI18n();
   const title = article.seoTitle || article.title;
   const description = article.seoDescription || article.excerpt;
   const canonical = article.canonicalUrl || `/blog/${article.slug}`;
   const image = article.ogImage || article.featuredImage;
 
+  // Blog content is English-only. Localised URLs (/fr/blog/…) keep translated
+  // navigation but must not compete with the canonical English article.
+  const robots: Metadata["robots"] =
+    locale !== "en"
+      ? { index: false, follow: true }
+      : parseRobots(article.robots);
+
+  // Blog is English-only. Point every hreflang variant at the same English URL
+  // so Google serves the English article to all language audiences. This matches
+  // the 5 entries (en, es, ar, fr, x-default) that other pages use.
+  const blogUrl = `${siteUrl}/blog/${article.slug}`;
+  const blogLanguages = Object.fromEntries(
+    locales.map((code) => [localeDescriptors[code].htmlLang, blogUrl]),
+  );
+  blogLanguages["x-default"] = blogUrl;
+
   return {
     title,
     description,
-    alternates: { canonical },
-    robots: parseRobots(article.robots),
+    alternates: { canonical, languages: blogLanguages },
+    robots,
     openGraph: {
       title,
       description,
@@ -102,6 +119,7 @@ export default async function BlogArticlePage({
     publishedAt: article.publishedAt,
     updatedAt: article.updatedAt,
     authorName: article.authorName ?? undefined,
+    inLanguage: "en",
   });
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
     { name: t("nav.home"), url: siteUrl },

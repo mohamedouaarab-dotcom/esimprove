@@ -1,4 +1,5 @@
 import { and, eq, getTableColumns, inArray, ne, sql, type SQL } from "drizzle-orm";
+import { invalidateCatalogCache } from "@/lib/catalog";
 import type { Database, DatabaseExecutor } from "@/lib/db/client";
 import { destinations, plans, regions } from "@/lib/db/schema";
 import { newId } from "@/lib/ids";
@@ -584,6 +585,10 @@ export async function runEsimAccessCatalogSync(
       result.demoPlansHidden = hidden.length;
     }
   });
+
+  // The catalog transaction is committed. Invalidate before recording the sync
+  // job: a failure while writing that log must not leave storefront caches stale.
+  invalidateCatalogCache();
 
   await recordProviderSyncJob(db, {
     providerKey: ESIM_ACCESS_PROVIDER_KEY,

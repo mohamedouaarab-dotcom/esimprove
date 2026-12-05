@@ -22,6 +22,7 @@ export async function generateMetadata(): Promise<Metadata> {
     path: "/privacy/request",
     title: t("privacyRequest.metaTitle"),
     description: t("privacyRequest.lead"),
+    robots: { index: false, follow: true },
   });
 }
 

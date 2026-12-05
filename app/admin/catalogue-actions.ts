@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { invalidateCatalogCache } from "@/lib/catalog";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/guards";
 import { getDb } from "@/lib/db/client";
@@ -55,6 +56,7 @@ export async function upsertRegionAction(formData: FormData): Promise<void> {
   } catch (error) {
     back("/admin/plans/regions", { error: catalogueError(error, "Region could not be saved") });
   }
+  invalidateCatalogCache();
   revalidatePath("/admin/plans/regions");
   revalidatePath("/admin/plans");
   revalidatePath("/destinations");
@@ -70,6 +72,7 @@ export async function deleteRegionAction(formData: FormData): Promise<void> {
   } catch (error) {
     back("/admin/plans/regions", { error: catalogueError(error, "Region could not be deleted") });
   }
+  invalidateCatalogCache();
   revalidatePath("/admin/plans/regions");
   revalidatePath("/destinations");
   back("/admin/plans/regions", { saved: "deleted" });
@@ -108,6 +111,7 @@ export async function upsertDestinationAction(formData: FormData): Promise<void>
       error: catalogueError(error, "Destination could not be saved"),
     });
   }
+  invalidateCatalogCache();
   revalidatePath("/admin/plans/destinations");
   revalidatePath("/admin/plans");
   revalidatePath("/destinations");
@@ -126,6 +130,7 @@ export async function deleteDestinationAction(formData: FormData): Promise<void>
       error: catalogueError(error, "Destination could not be deleted"),
     });
   }
+  invalidateCatalogCache();
   revalidatePath("/admin/plans/destinations");
   revalidatePath("/destinations");
   back("/admin/plans/destinations", { saved: "deleted" });
@@ -172,6 +177,7 @@ export async function upsertPlanAction(formData: FormData): Promise<void> {
   } catch (error) {
     back("/admin/plans", { error: catalogueError(error, "Plan could not be saved") });
   }
+  invalidateCatalogCache();
   revalidatePath("/admin/plans");
   revalidatePath("/plans");
   revalidatePath(`/plans/${parsed.data.slug}`);
@@ -188,6 +194,7 @@ export async function deletePlanAction(formData: FormData): Promise<void> {
   } catch (error) {
     back("/admin/plans", { error: catalogueError(error, "Plan could not be deleted") });
   }
+  invalidateCatalogCache();
   revalidatePath("/admin/plans");
   revalidatePath("/plans");
   back("/admin/plans", { saved: "deleted" });

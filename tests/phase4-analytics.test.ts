@@ -67,10 +67,8 @@ describe("Phase 4 analytics", () => {
   let games: DatabaseHandle;
 
   beforeAll(async () => {
-    main = await makeTestDb();
-    empty = await makeTestDb();
-    games = await makeTestDb();
-  });
+    [main, empty, games] = await Promise.all([makeTestDb(), makeTestDb(), makeTestDb()]);
+  }, 90000);
 
   afterAll(async () => {
     await Promise.all([main.close(), empty.close(), games.close()]);

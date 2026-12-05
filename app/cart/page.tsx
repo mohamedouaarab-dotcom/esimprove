@@ -4,10 +4,11 @@ import { getDb } from "@/lib/db/client";
 import { getCartView } from "@/lib/cart";
 import { readCartToken } from "@/lib/cart-session";
 import { updateCartAction, removeCartAction } from "@/app/actions/cart";
-import { formatData, formatMoney } from "@/lib/money";
+import { formatData, formatMoney, isUnlimitedData } from "@/lib/money";
 import { EmptyState } from "@/components/empty-state";
 import { ArrowRight, CartIcon, TrashIcon } from "@/components/icons";
 import { getI18n } from "@/lib/i18n/server";
+import { localizedCountryName } from "@/lib/i18n/config";
 import { localizedMetadata } from "@/lib/i18n/metadata";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -21,7 +22,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function CartPage() {
-  const { t, href } = await getI18n();
+  const { t, href, locale } = await getI18n();
   const token = await readCartToken();
   const db = await getDb();
   const cart = token ? await getCartView(db, token) : null;
@@ -57,15 +58,20 @@ export default async function CartPage() {
 
       <div className="checkout-layout">
         <section className="stack" aria-label={t("cart.itemsAria")}>
-          {cart.lines.map((line) => (
+          {cart.lines.map((line) => {
+            const lineDataLabel = isUnlimitedData(line.dataMb) ? t("common.unlimited") : formatData(line.dataMb);
+            const linePlanName = `${lineDataLabel} · ${line.validityDays} ${t("common.days")}`;
+            return (
             <article key={line.id} className="card form cart-line">
               <div className="cart-line-head">
                 <div>
                   <p className="eyebrow">
-                    {line.destinationName} · {formatData(line.dataMb)}
+                    {localizedCountryName(line.countryCode, locale, line.destinationName)} · {lineDataLabel}
                   </p>
                   <h2>
-                    <Link href={href(`/plans/${line.planSlug}`)}>{line.planName}</Link>
+                    <Link href={href(`/plans/${line.planSlug}`)}>
+                      {linePlanName}
+                    </Link>
                   </h2>
                   <p className="muted small">
                     {t("cart.daysValidity", { count: line.validityDays })}
@@ -77,7 +83,7 @@ export default async function CartPage() {
                 <form action={updateCartAction} className="quantity-form">
                   <input type="hidden" name="itemId" value={line.id} />
                   <label className="visually-hidden" htmlFor={`qty-${line.id}`}>
-                    {t("cart.quantityFor", { plan: line.planName })}
+                    {t("cart.quantityFor", { plan: linePlanName })}
                   </label>
                   <input
                     id={`qty-${line.id}`}
@@ -102,7 +108,7 @@ export default async function CartPage() {
                 </span>
               </div>
             </article>
-          ))}
+          ); })}
         </section>
 
         <aside className="checkout-sidebar" aria-label={t("cart.summaryAria")}>

@@ -105,7 +105,6 @@ export async function SiteFooter() {
             <CookieSettingsButton className="es-footer-link-button" />
             <Link href={href("/privacy/request")}>{t("footer.privacyRequest")}</Link>
             <Link href={href("/legal/accessibility")}>{t("footer.accessibility")}</Link>
-            <Link href={href("/api/health")}>{t("common.systemStatus")}</Link>
           </div>
         </div>
       </div>

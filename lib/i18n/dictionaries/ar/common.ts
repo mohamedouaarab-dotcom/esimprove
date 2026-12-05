@@ -23,6 +23,7 @@ export const common = {
   "common.from": "من",
   "common.days": "أيام",
   "common.day": "يوم",
+  "common.unlimited": "غير محدود",
   "common.plans": "خطط",
   "common.plan": "خطة",
   "common.destinations": "وجهات",

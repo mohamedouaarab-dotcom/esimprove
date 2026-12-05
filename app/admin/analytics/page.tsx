@@ -1,6 +1,7 @@
 ﻿import type { Metadata } from "next";
 import Link from "next/link";
-import { requireStaff } from "@/lib/auth/guards";
+import { requireAdmin } from "@/lib/auth/guards";
+import { demoMode } from "@/lib/config";
 import { getDb } from "@/lib/db/client";
 import {
   TRACKED_EVENT_TYPES,
@@ -27,12 +28,20 @@ import {
   getRegistrationsSeries,
   getTopDestinationsByOrders,
   getTopPlansByOrders,
+  getVerifiedRevenue,
   resolveCommerceRange,
   type CommerceRange,
+  type VerifiedRevenue,
 } from "@/lib/analytics-commerce";
 import { formatDate, formatMoney } from "@/lib/money";
 import { BarList, LineChart } from "@/components/analytics-charts";
 import { FUNNEL_STAGES, getFunnelReport, getScrollReport, type FunnelGroup } from "@/lib/analytics-funnel";
+import {
+  getPostHogAnalytics,
+  resolvePostHogRange,
+  type PostHogAnalytics,
+  type PostHogRange,
+} from "@/lib/observability/posthog-admin-analytics";
 import { ArrowRight } from "@/components/icons";
 
 export const metadata: Metadata = {
@@ -41,6 +50,7 @@ export const metadata: Metadata = {
 };
 
 const TABS = [
+  { key: "posthog", label: "PostHog" },
   { key: "commerce", label: "Commerce" },
   { key: "overview", label: "Overview" },
   { key: "geo", label: "Geography" },
@@ -50,6 +60,13 @@ const TABS = [
   { key: "sources", label: "Sources & devices" },
   { key: "funnel", label: "Funnel & scroll" },
 ] as const;
+
+const POSTHOG_RANGE_OPTIONS = [
+  { key: "24h", label: "Last 24 hours" },
+  { key: "7d", label: "Last 7 days" },
+  { key: "30d", label: "Last 30 days" },
+  { key: "90d", label: "Last 90 days" },
+];
 
 const RANGE_OPTIONS = [
   { key: "today", label: "Today" },
@@ -96,23 +113,26 @@ export default async function AdminAnalyticsPage({
 }: {
   searchParams: Promise<Params>;
 }) {
-  await requireStaff("/admin/analytics", "analytics");
+  await requireAdmin("/admin/analytics");
   const params = await searchParams;
   const tab = TABS.some((entry) => entry.key === stringParam(params, "tab"))
     ? stringParam(params, "tab")
-    : "commerce";
+    : "posthog";
+  const isPostHog = tab === "posthog";
   const isCommerce = tab === "commerce";
+  const postHogRange = resolvePostHogRange(stringParam(params, "range") || "7d");
   const commerceRange = resolveCommerceRange(stringParam(params, "range") || "7d");
-  // Web-analytics tabs keep the shared resolver; the Commerce tab never uses it.
-  const webRange = isCommerce
-    ? resolveAnalyticsRange({ range: "7d" })
-    : resolveAnalyticsRange({
-        range: stringParam(params, "range") || "7d",
-        from: stringParam(params, "from"),
-        to: stringParam(params, "to"),
-      });
-  const rangeForChips = isCommerce ? commerceRange.key : webRange.key;
-  const rangeLabel = isCommerce ? commerceRange.label : webRange.label;
+  // Web-analytics tabs keep the shared resolver; PostHog and Commerce never use it.
+  const webRange =
+    isCommerce || isPostHog
+      ? resolveAnalyticsRange({ range: "7d" })
+      : resolveAnalyticsRange({
+          range: stringParam(params, "range") || "7d",
+          from: stringParam(params, "from"),
+          to: stringParam(params, "to"),
+        });
+  const rangeForChips = isPostHog ? postHogRange.key : isCommerce ? commerceRange.key : webRange.key;
+  const rangeLabel = isPostHog ? postHogRange.label : isCommerce ? commerceRange.label : webRange.label;
   const country = stringParam(params, "country");
   const pageTypeFilter = stringParam(params, "pageType") || "all";
   const selectedGame = stringParam(params, "game");
@@ -127,7 +147,8 @@ export default async function AdminAnalyticsPage({
           <p className="eyebrow">Insights</p>
           <h1>Analytics</h1>
           <p className="muted">
-            First-party, anonymous usage analytics. Internal/admin traffic is excluded from every report.
+            Anonymous first-party usage analytics plus consent-gated PostHog aggregates. Internal/admin
+            traffic is excluded from first-party reports.
           </p>
         </div>
         <Link href="/admin/monitoring" className="link-button">System health →</Link>
@@ -140,11 +161,11 @@ export default async function AdminAnalyticsPage({
           {pageTypeFilter !== "all" ? <input type="hidden" name="pageType" value={pageTypeFilter} /> : null}
           {selectedGame ? <input type="hidden" name="game" value={selectedGame} /> : null}
           <select name="range" defaultValue={rangeForChips} aria-label="Date range">
-            {(isCommerce ? COMMERCE_RANGE_OPTIONS : RANGE_OPTIONS).map((option) => (
+            {(isPostHog ? POSTHOG_RANGE_OPTIONS : isCommerce ? COMMERCE_RANGE_OPTIONS : RANGE_OPTIONS).map((option) => (
               <option key={option.key} value={option.key}>{option.label}</option>
             ))}
           </select>
-          {isCommerce ? null : (
+          {isPostHog || isCommerce ? null : (
             <>
               <input type="date" name="from" defaultValue={webRange.key === "custom" ? stringParam(params, "from") : ""} aria-label="From date" />
               <input type="date" name="to" defaultValue={webRange.key === "custom" ? stringParam(params, "to") : ""} aria-label="To date" />
@@ -166,7 +187,9 @@ export default async function AdminAnalyticsPage({
         </nav>
       </section>
 
-      {tab === "commerce" ? (
+      {tab === "posthog" ? (
+        <PostHogTab db={db} range={postHogRange} />
+      ) : tab === "commerce" ? (
         <CommerceTab db={db} range={commerceRange} />
       ) : tab === "funnel" ? (
         <FunnelTab db={db} range={webRange} group={stringParam(params, "group")} />
@@ -187,10 +210,10 @@ export default async function AdminAnalyticsPage({
       )}
 
       <p className="muted small">
-        Measured values come from anonymous first-party events. Page views are not completed
-        orders, and a game completion is only counted when the game explicitly sends a
-        completion event. Country data is coarse and only present when the hosting platform
-        supplies a country header.
+        First-party values come from anonymous first-party events; PostHog values are consent-gated
+        aggregates. Page views are not completed orders, and a game completion is only counted when
+        the game explicitly sends a completion event. Country data is coarse and only present when
+        the hosting platform supplies a country header.
       </p>
     </>
   );
@@ -872,6 +895,289 @@ async function SourcesTab({ db, range }: { db: Db; range: Range }) {
   );
 }
 
+
+async function PostHogTab({ db, range }: { db: Db; range: PostHogRange }) {
+  const [analytics, revenue] = await Promise.all([
+    getPostHogAnalytics(range),
+    getVerifiedRevenue(db, { from: range.from, to: range.to }),
+  ]);
+
+  return (
+    <>
+      {analytics.ok ? (
+        <PostHogSections data={analytics.data} />
+      ) : (
+        <PostHogUnavailable reason={analytics.reason} status={analytics.status} />
+      )}
+      <VerifiedRevenueSection revenue={revenue} range={range} />
+    </>
+  );
+}
+
+function PostHogUnavailable({
+  reason,
+  status,
+}: {
+  reason: "not_configured" | "request_failed" | "invalid_response";
+  status?: number;
+}) {
+  const title =
+    reason === "not_configured"
+      ? "PostHog is not configured"
+      : reason === "request_failed"
+        ? "PostHog query failed"
+        : "PostHog returned an unexpected response";
+  return (
+    <section className="card section-tight">
+      <h2>{title}</h2>
+      {reason === "not_configured" ? (
+        <>
+          <p className="muted">
+            The dashboard does not show estimated or placeholder analytics. Add the server-only
+            PostHog query credentials to enable these reports.
+          </p>
+          <ul className="simple-list">
+            <li><code>POSTHOG_PERSONAL_API_KEY</code> — server only, with the <code>query:read</code> scope.</li>
+            <li><code>POSTHOG_PROJECT_ID</code> — the numeric project ID.</li>
+            <li><code>POSTHOG_API_HOST</code> — optional; derived from the ingestion host when omitted.</li>
+          </ul>
+        </>
+      ) : reason === "request_failed" ? (
+        <p className="muted">
+          The PostHog query API could not be reached or the request timed out
+          {status ? ` (HTTP ${status})` : ""}. No numbers are shown until the query succeeds. Check
+          network access, the configured API host and the PostHog service status.
+        </p>
+      ) : (
+        <p className="muted">
+          PostHog returned a response without aggregate results
+          {status ? ` (HTTP ${status})` : ""}. No numbers are shown until the query succeeds. Check
+          that the personal API key has the <code>query:read</code> scope for this project.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function PostHogSections({ data }: { data: PostHogAnalytics }) {
+  const { overview, commerce, trend } = data;
+  const checkoutToSuccess =
+    commerce.checkoutStarted.visitors > 0
+      ? `${Math.round((commerce.paymentSuccessful.visitors / commerce.checkoutStarted.visitors) * 1000) / 10}%`
+      : "—";
+
+  return (
+    <>
+      <div className="stat-grid">
+        <article className="card stat">
+          <span>Unique visitors</span>
+          <strong>{overview.visitors.toLocaleString()}</strong>
+          <p className="muted small">Distinct PostHog visitors in {data.range.label.toLowerCase()}.</p>
+        </article>
+        <article className="card stat">
+          <span>Page views</span>
+          <strong>{overview.pageViews.toLocaleString()}</strong>
+          <p className="muted small">Consent-gated `$pageview` events.</p>
+        </article>
+        <article className="card stat">
+          <span>Added to cart</span>
+          <strong>{commerce.addToCart.events.toLocaleString()}</strong>
+          <p className="muted small">{commerce.addToCart.visitors.toLocaleString()} unique visitors.</p>
+        </article>
+        <article className="card stat">
+          <span>Checkout started</span>
+          <strong>{commerce.checkoutStarted.events.toLocaleString()}</strong>
+          <p className="muted small">{commerce.checkoutStarted.visitors.toLocaleString()} unique visitors.</p>
+        </article>
+        <article className="card stat">
+          <span>Successful payments</span>
+          <strong>{commerce.paymentSuccessful.events.toLocaleString()}</strong>
+          <p className="muted small">{commerce.paymentSuccessful.visitors.toLocaleString()} unique visitors.</p>
+        </article>
+        <article className="card stat">
+          <span>Failed payments</span>
+          <strong>{commerce.paymentFailed.events.toLocaleString()}</strong>
+          <p className="muted small">{commerce.paymentFailed.visitors.toLocaleString()} unique visitors.</p>
+        </article>
+        <article className="card stat">
+          <span>Checkout → success</span>
+          <strong>{checkoutToSuccess}</strong>
+          <p className="muted small">Unique PostHog visitors; consent-gated.</p>
+        </article>
+        <article className="card stat">
+          <span>Tracked events</span>
+          <strong>{overview.events.toLocaleString()}</strong>
+          <p className="muted small">All allow-listed PostHog events in the period.</p>
+        </article>
+      </div>
+
+      <div className="inline-grid two">
+        <section className="card section-tight">
+          <h2>Visitor trend</h2>
+          <LineChart
+            ariaLabel={`Unique PostHog visitors per ${data.range.bucket} for ${data.range.label}`}
+            data={trend.map((point) => ({ label: point.bucket, value: point.visitors }))}
+            color="var(--a-blue)"
+          />
+          <p className="muted small">Distinct visitors per {data.range.bucket}.</p>
+        </section>
+        <section className="card section-tight">
+          <h2>Page-view trend</h2>
+          <LineChart
+            ariaLabel={`PostHog page views per ${data.range.bucket} for ${data.range.label}`}
+            data={trend.map((point) => ({ label: point.bucket, value: point.pageViews }))}
+          />
+          <p className="muted small">`$pageview` events per {data.range.bucket}.</p>
+        </section>
+      </div>
+
+      <div className="inline-grid two">
+        <section className="card section-tight">
+          <h2>Countries</h2>
+          <BarList
+            ariaLabel="PostHog visitors by country"
+            rows={data.countries.map((row) => ({
+              label: countryName(row.label),
+              value: row.visitors,
+              hint: `${row.percentage}% · ${row.pageViews} page views`,
+            }))}
+            emptyLabel="No country data in this period."
+          />
+        </section>
+        <section className="card section-tight">
+          <h2>Traffic sources</h2>
+          <BarList
+            ariaLabel="PostHog visitors by traffic source"
+            rows={data.sources.map((row) => ({
+              label: row.label,
+              value: row.visitors,
+              hint: `${row.percentage}%`,
+            }))}
+            emptyLabel="No referrer data in this period."
+          />
+        </section>
+      </div>
+
+      <div className="inline-grid two">
+        <section className="card section-tight">
+          <h2>Most visited pages</h2>
+          <BarList
+            ariaLabel="PostHog page views by path"
+            rows={data.pages.map((row) => ({
+              label: row.label,
+              value: row.pageViews,
+              hint: `${row.visitors} visitors`,
+            }))}
+            emptyLabel="No page views in this period."
+          />
+        </section>
+        <section className="card section-tight">
+          <h2>Popular destinations</h2>
+          <BarList
+            ariaLabel="PostHog destination views"
+            rows={data.destinations.map((row) => ({
+              label: row.label,
+              value: row.pageViews,
+              hint: `${row.visitors} visitors`,
+            }))}
+            emptyLabel="No destination views in this period."
+          />
+        </section>
+      </div>
+
+      <div className="inline-grid two">
+        <section className="card section-tight">
+          <h2>Popular eSIM plans</h2>
+          <BarList
+            ariaLabel="PostHog plan views"
+            rows={data.plans.map((row) => ({
+              label: row.label,
+              value: row.pageViews,
+              hint: `${row.visitors} visitors`,
+            }))}
+            emptyLabel="No plan views in this period."
+          />
+        </section>
+        <section className="card section-tight">
+          <h2>Commerce events</h2>
+          <BarList
+            ariaLabel="PostHog commerce event counts"
+            rows={[
+              { label: "Added to cart", value: commerce.addToCart.events, hint: `${commerce.addToCart.visitors} visitors` },
+              { label: "Checkout started", value: commerce.checkoutStarted.events, hint: `${commerce.checkoutStarted.visitors} visitors` },
+              { label: "Payment successful", value: commerce.paymentSuccessful.events, hint: `${commerce.paymentSuccessful.visitors} visitors` },
+              { label: "Payment failed", value: commerce.paymentFailed.events, hint: `${commerce.paymentFailed.visitors} visitors` },
+            ]}
+            emptyLabel="No commerce events in this period."
+          />
+        </section>
+      </div>
+
+      <section className="card section-tight">
+        <h2>Conversion funnel</h2>
+        <p className="muted small">
+          Unique PostHog visitors who triggered each event. This is event participation, not a strict
+          ordered per-person funnel, and it only includes visitors who granted analytics consent.
+        </p>
+        <BarList
+          ariaLabel="PostHog conversion funnel"
+          rows={data.funnel.map((stage) => ({
+            label: stage.label,
+            value: stage.visitors,
+            hint:
+              stage.fromPrevious === null
+                ? "unique visitors"
+                : `${stage.fromPrevious}% of previous · ${stage.fromFirst}% of visitors`,
+          }))}
+          emptyLabel="No funnel events in this period."
+        />
+      </section>
+
+      <p className="muted small">
+        PostHog reports are aggregated and consent-gated. They exclude admin, portal, checkout and
+        bot traffic where the first-party tracker already excludes it. Revenue and paid orders are
+        shown separately from verified database records.
+      </p>
+    </>
+  );
+}
+
+function VerifiedRevenueSection({ revenue, range }: { revenue: VerifiedRevenue; range: PostHogRange }) {
+  return (
+    <section className="card section-tight">
+      <h2>Verified revenue & paid orders</h2>
+      <p className="muted small">
+        Gross paid order value from records with a paid or partially-refunded status and a verified
+        paid timestamp, for {range.label.toLowerCase()}. Refunded and disputed orders are excluded.
+        This does not depend on analytics consent and is not an accounting statement.
+      </p>
+      {revenue.byCurrency.length === 0 ? (
+        <p className="muted">No verified paid orders in this period.</p>
+      ) : (
+        <div className="stat-grid">
+          {revenue.byCurrency.map((row) => (
+            <article className="card stat" key={row.currency}>
+              <span>Revenue ({row.currency})</span>
+              <strong>{formatMoney(row.totalMinor, row.currency)}</strong>
+              <p className="muted small">
+                {row.orders.toLocaleString()} paid order(s)
+                {row.demoOrders > 0 ? ` · ${row.demoOrders} demo` : ""}
+              </p>
+            </article>
+          ))}
+          <article className="card stat">
+            <span>Paid orders</span>
+            <strong>{revenue.totalOrders.toLocaleString()}</strong>
+            <p className="muted small">Across all currencies.</p>
+          </article>
+        </div>
+      )}
+      {demoMode ? (
+        <p className="form-note">DEMO deployment: totals include demo-labelled orders.</p>
+      ) : null}
+    </section>
+  );
+}
 
 async function CommerceTab({ db, range }: { db: Db; range: CommerceRange }) {
   const [orderSeries, registrationSeries, demoValue, ordersByPayment, ordersByFulfillment, topPlans, topDestinations, catalogue] =

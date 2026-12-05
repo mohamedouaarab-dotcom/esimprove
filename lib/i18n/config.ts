@@ -145,3 +145,18 @@ export function absoluteLocalizedUrl(pathname: string, locale: Locale, base: str
 }
 
 export const languageAlternates = locales.map((code) => localeDescriptors[code]);
+
+/**
+ * Returns the country name for an ISO 3166-1 alpha-2 country code in the
+ * given locale using the built-in Intl.DisplayNames API. Falls back to the
+ * stored English name when the code is non-standard (e.g. regional/global).
+ */
+export function localizedCountryName(countryCode: string, locale: Locale, fallback: string): string {
+  try {
+    const intlLocale = localeDescriptors[locale].intlLocale;
+    const dn = new Intl.DisplayNames([intlLocale], { type: "region" });
+    return dn.of(countryCode.toUpperCase()) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}

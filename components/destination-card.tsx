@@ -4,9 +4,12 @@ import type { DestinationSummary } from "@/lib/catalog";
 import { ArrowRight } from "@/components/icons";
 import { DestinationFlag } from "@/components/country-flag";
 import { getI18n } from "@/lib/i18n/server";
+import { localizedCountryName } from "@/lib/i18n/config";
 
 export async function DestinationCard({ destination }: { destination: DestinationSummary }) {
-  const { t, href } = await getI18n();
+  const { t, href, locale } = await getI18n();
+  const countryName = localizedCountryName(destination.countryCode, locale, destination.name);
+  const regionName = t(`region.${destination.regionSlug}`);
   return (
     <article className={`card destination-card accent-${destination.accent}`}>
       <Link href={href(`/destinations/${destination.slug}`)} className="destination-card-link">
@@ -14,7 +17,7 @@ export async function DestinationCard({ destination }: { destination: Destinatio
           <span className="destination-card-flag">
             <DestinationFlag
               countryCode={destination.countryCode}
-              name={destination.name}
+              name={countryName}
               coverage={destination.coverage}
               size="lg"
             />
@@ -22,8 +25,8 @@ export async function DestinationCard({ destination }: { destination: Destinatio
           <span className="destination-orbit" />
         </div>
         <div className="destination-card-body">
-          <p className="eyebrow">{destination.regionName}</p>
-          <h3>{destination.name}</h3>
+          <p className="eyebrow">{regionName}</p>
+          <h3>{countryName}</h3>
           <p>{destination.summary}</p>
           <div className="destination-card-footer">
             <span>{t("catalog.destinationPlanCount", { count: destination.planCount })}</span>

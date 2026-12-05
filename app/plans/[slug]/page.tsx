@@ -7,9 +7,11 @@ import { getDb } from "@/lib/db/client";
 import { getPlanBySlug, getPlansForDestination } from "@/lib/catalog";
 import { checkFulfillmentReadiness } from "@/lib/fulfillment-readiness";
 import { addToCartAction } from "@/app/actions/cart";
-import { formatData, formatMoney } from "@/lib/money";
+import { formatData, formatMoney, isUnlimitedData } from "@/lib/money";
 import { siteUrl } from "@/lib/config";
-import { absoluteLocalizedUrl } from "@/lib/i18n/config";
+import { EditorialGuideCard } from "@/components/blog/editorial-guide-card";
+import { editorialForDestination, editorialForRegion } from "@/lib/editorial";
+import { absoluteLocalizedUrl, localizedCountryName } from "@/lib/i18n/config";
 import { localizedMetadata } from "@/lib/i18n/metadata";
 import { getI18n } from "@/lib/i18n/server";
 import {
@@ -47,6 +49,7 @@ export async function generateMetadata({
   const db = await getDb();
   const plan = await getPlanBySlug(db, slug);
   if (!plan || plan.status !== "published") notFound();
+  const ogImageUrl = `${siteUrl}/og/plan/${plan.slug}`;
   return localizedMetadata({
     path: `/plans/${plan.slug}`,
     // Supplier plan names already start with the country ("Spain 3GB 30Days").
@@ -60,6 +63,20 @@ export async function generateMetadata({
       price: formatMoney(plan.priceMinor, plan.currency),
       networks: plan.networkSummary || "—",
     }),
+    // Plan pages are kept out of Google's index to protect crawl budget for
+    // the 245 destination pages that actually rank. They stay follow:true so
+    // link equity from destination pages flows through.
+    robots: { index: false, follow: true },
+    openGraph: {
+      images: [
+        {
+          url: ogImageUrl,
+          width: 1200,
+          height: 630,
+          alt: `${plan.destinationName} eSIM plan`,
+        },
+      ],
+    },
   });
 }
 
@@ -69,15 +86,23 @@ export default async function PlanPage({ params }: { params: Promise<{ slug: str
   const demo = demoProductEnabled() && isDemoProductSlug(slug);
   const plan = demo ? demoPlan : await getPlanBySlug(await getDb(), slug);
   if (!plan || plan.status !== "published") notFound();
+  const countryName = localizedCountryName(plan.countryCode, locale, plan.destinationName);
+  const dataLabel = isUnlimitedData(plan.dataMb) ? t("common.unlimited") : formatData(plan.dataMb);
+  const planRegionName = t(`region.${plan.regionSlug}`);
   const nonce = demo ? undefined : ((await headers()).get("x-nonce") ?? undefined);
   const related = demo
     ? []
     : (await getPlansForDestination(await getDb(), plan.destinationId)).filter(
         (item) => item.id !== plan.id,
       );
+  const knownFeatureKeys: Record<string, string> = {
+    "Data-only plan": t("catalog.featureDataOnly"),
+    "QR or manual activation": t("catalog.featureQr"),
+    "Install before travel": t("catalog.featureInstall"),
+  };
   const features = demo
     ? [t("demo.featureLocal"), t("demo.featureNoSupplier"), t("demo.featureNoPayment")]
-    : [...plan.features, t("catalog.installIncluded")];
+    : [...plan.features.map((f) => knownFeatureKeys[f] ?? f), t("catalog.installIncluded")];
 
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
@@ -104,6 +129,52 @@ export default async function PlanPage({ params }: { params: Promise<{ slug: str
     ],
   };
 
+  // Plan FAQs built from verifiable plan data only — no fabricated claims.
+  const planFaqs: Array<{ question: string; answer: string }> = [];
+  if (!demo) {
+    // Data FAQ
+    const unlimitedFeature = plan.features.find((f) => f.startsWith("Unlimited data"));
+    const unlimitedDailyFeature = plan.features.find((f) => f.startsWith("Unlimited daily"));
+    const dailyFupFeature = plan.features.find((f) => f.includes("per day, then reduced speed"));
+    const dailyPauseFeature = plan.features.find((f) => f.includes("per day, then service pauses"));
+    const speedFeature = plan.features.find((f) => f.startsWith("Network:"));
+    let dataAnswer: string;
+    if (unlimitedFeature) {
+      dataAnswer =
+        "This plan provides unlimited data, subject to fair-use terms. Speed limits may apply — check the plan name for details.";
+    } else if (unlimitedDailyFeature) {
+      dataAnswer = "This plan provides unlimited daily data.";
+    } else if (dailyFupFeature) {
+      dataAnswer = `This plan provides ${formatData(plan.dataMb)} per day. After reaching the daily limit, data continues at a reduced speed.`;
+    } else if (dailyPauseFeature) {
+      dataAnswer = `This plan provides ${formatData(plan.dataMb)} per day. After the daily limit is reached, data pauses until midnight.`;
+    } else {
+      dataAnswer = `This plan includes ${formatData(plan.dataMb)} of data.`;
+    }
+    if (speedFeature) dataAnswer += ` ${speedFeature.replace("Network:", "Network speed:").trim()}.`;
+    planFaqs.push({ question: t("plan.faqDataQ"), answer: dataAnswer });
+
+    // Validity FAQ
+    const activationStartFeature = plan.features.find((f) => f.startsWith("Validity starts"));
+    const activationWindowFeature = plan.features.find((f) => f.startsWith("Activate within"));
+    let validityAnswer = `This plan is valid for ${plan.validityDays} days`;
+    if (activationStartFeature) validityAnswer += `. ${activationStartFeature}.`;
+    else validityAnswer += ".";
+    if (activationWindowFeature) validityAnswer += ` ${activationWindowFeature}.`;
+    planFaqs.push({ question: t("plan.faqValidityQ"), answer: validityAnswer });
+
+    // Coverage FAQ
+    if (plan.coverageSummary) {
+      planFaqs.push({
+        question: t("plan.faqCoverageQ"),
+        answer: `This plan covers ${plan.coverageSummary}. Coverage depends on the local network operators available in that area.`,
+      });
+    }
+
+    // Activation FAQ
+    planFaqs.push({ question: t("plan.faqActivationQ"), answer: t("plan.faqActivationA") });
+  }
+
   // Offer availability mirrors checkout: "InStock" only when the supplier can
   // fulfil the order right now (live ordering on and enough supplier balance).
   const purchasable = demo
@@ -113,12 +184,16 @@ export default async function PlanPage({ params }: { params: Promise<{ slug: str
           { supplierKey: plan.supplierKey, unitCostMinor: plan.costMinor, quantity: 1 },
         ])
       ).ok;
+  // Pass readers (and link equity) from the plan to its in-depth travel guide.
+  const guide = editorialForDestination(plan.destinationSlug) ?? editorialForRegion(plan.regionSlug);
   const planUrl = absoluteLocalizedUrl(`/plans/${plan.slug}`, locale, siteUrl);
+  const ogImageUrl = `${siteUrl}/og/plan/${plan.slug}`;
   const productJsonLd = {
     "@context": "https://schema.org",
     "@type": "Product",
     "@id": `${planUrl}#product`,
     name: `${plan.destinationName} eSIM — ${formatData(plan.dataMb)}, ${plan.validityDays} days`,
+    image: ogImageUrl,
     description: t("plan.metaDescription", {
       country: plan.destinationName,
       data: formatData(plan.dataMb),
@@ -142,9 +217,22 @@ export default async function PlanPage({ params }: { params: Promise<{ slug: str
       price: (plan.priceMinor / 100).toFixed(2),
       priceCurrency: plan.currency,
       availability: purchasable ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
-      seller: { "@type": "Organization", name: "ESIMPROVE" },
+      seller: { "@type": "Organization", name: "ESIMPROVE", url: siteUrl },
     },
   };
+
+  const faqJsonLd =
+    planFaqs.length > 0
+      ? {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: planFaqs.map(({ question, answer }) => ({
+            "@type": "Question",
+            name: question,
+            acceptedAnswer: { "@type": "Answer", text: answer },
+          })),
+        }
+      : null;
 
   return (
     <>
@@ -162,6 +250,13 @@ export default async function PlanPage({ params }: { params: Promise<{ slug: str
           dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
         />
       ) : null}
+      {faqJsonLd ? (
+        <script
+          type="application/ld+json"
+          nonce={nonce}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+        />
+      ) : null}
       <nav aria-label="Breadcrumb">
         <ol className="breadcrumbs">
           <li>
@@ -175,10 +270,12 @@ export default async function PlanPage({ params }: { params: Promise<{ slug: str
                   : `/destinations/${plan.destinationSlug}`,
               )}
             >
-              {plan.destinationName}
+              {countryName}
             </Link>
           </li>
-          <li aria-current="page">{plan.name}</li>
+          <li aria-current="page">
+            {demo ? plan.name : `${dataLabel} · ${plan.validityDays} ${t("common.days")}`}
+          </li>
         </ol>
       </nav>
 
@@ -191,16 +288,18 @@ export default async function PlanPage({ params }: { params: Promise<{ slug: str
               </p>
             ) : null}
             <p className="eyebrow plan-card-place">
-              <DestinationFlag countryCode={plan.countryCode} name={plan.destinationName} coverage={plan.coverage} />
+              <DestinationFlag countryCode={plan.countryCode} name={countryName} coverage={plan.coverage} />
               <span>
-                {plan.destinationName} · {plan.regionName}
+                {countryName} · {planRegionName}
               </span>
             </p>
             <div className="plan-detail-head">
               <div>
-                <h1>{plan.name}</h1>
+                <h1>
+                  {demo ? plan.name : `${dataLabel} · ${plan.validityDays} ${t("common.days")}`}
+                </h1>
                 <p className="lead">
-                  {demo ? t("demo.shortDescription") : plan.description}
+                  {demo ? t("demo.shortDescription") : t("catalog.planDescription", { country: countryName })}
                 </p>
               </div>
             </div>
@@ -269,7 +368,29 @@ export default async function PlanPage({ params }: { params: Promise<{ slug: str
                 </Link>
               </div>
             </div>
+            {guide ? (
+              <EditorialGuideCard
+                article={guide}
+                href={href}
+                eyebrow={t("blog.guideEyebrow")}
+                linkLabel={t("blog.readGuide")}
+              />
+            ) : null}
           </section>
+
+          {planFaqs.length > 0 ? (
+            <section className="card form" aria-labelledby="plan-faqs">
+              <h2 id="plan-faqs">{t("plan.faqTitle")}</h2>
+              <dl className="faq-list">
+                {planFaqs.map(({ question, answer }) => (
+                  <div key={question}>
+                    <dt className="faq-question">{question}</dt>
+                    <dd className="faq-answer muted small">{answer}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ) : null}
         </div>
 
         <aside className="checkout-sidebar" aria-label={t("catalog.purchasePlan")}>
@@ -317,7 +438,7 @@ export default async function PlanPage({ params }: { params: Promise<{ slug: str
               </div>
             ) : (
               <div className="stack-sm" style={{ marginTop: "1rem" }}>
-                <form action={addToCartAction}>
+                <form action={addToCartAction} data-analytics-cart-add>
                   <input type="hidden" name="planId" value={plan.id} />
                   <input type="hidden" name="quantity" value="1" />
                   <input type="hidden" name="checkout" value="1" />
@@ -325,7 +446,7 @@ export default async function PlanPage({ params }: { params: Promise<{ slug: str
                     <CartIcon className="inline-icon" /> {t("catalog.buyPlan")}
                   </button>
                 </form>
-                <form action={addToCartAction}>
+                <form action={addToCartAction} data-analytics-cart-add>
                   <input type="hidden" name="planId" value={plan.id} />
                   <input type="hidden" name="quantity" value="1" />
                   <button className="button button-secondary button-wide" type="submit">

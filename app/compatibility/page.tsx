@@ -26,6 +26,10 @@ export default async function CompatibilityPage() {
         </div>
       </div>
       <CompatibilityChecker />
+      <div className="callout callout-warning" style={{ marginTop: "1rem" }}>
+        <p className="small">{t("compatibility.illustrativeNote")}</p>
+        <p className="small muted" style={{ marginTop: "0.5rem" }}>{t("compatibility.lastChecked")}</p>
+      </div>
       <section className="section" aria-labelledby="compat-more">
         <div className="section-heading">
           <div>

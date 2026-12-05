@@ -254,22 +254,30 @@ export async function auditSeoHealth(db: Database): Promise<SeoHealth> {
 
 /** Build site-level Organization + WebSite JSON-LD for the root layout. */
 export function buildSiteJsonLd(settings: SeoSettings): string {
+  const base = (settings.canonicalBase || siteUrl).replace(/\/+$/, "");
   const graph: Record<string, unknown>[] = [];
-  if (settings.siteName || settings.canonicalBase) {
+  if (settings.siteName || base) {
+    const orgId = `${base}/#organization`;
     graph.push({
       "@type": "WebSite",
+      "@id": `${base}/#website`,
       ...(settings.siteName ? { name: settings.siteName } : {}),
-      ...(settings.canonicalBase ? { url: settings.canonicalBase } : {}),
+      ...(base ? { url: base } : {}),
+      publisher: { "@id": orgId },
     });
   }
   const sameAs = settings.organizationSameAs?.filter(Boolean) ?? [];
   if (settings.organizationName || settings.organizationUrl || sameAs.length) {
+    const orgUrl = settings.organizationUrl || base;
     graph.push({
       "@type": "Organization",
+      "@id": `${base}/#organization`,
       ...(settings.organizationName ? { name: settings.organizationName } : {}),
-      ...(settings.organizationUrl ? { url: settings.organizationUrl } : {}),
+      ...(orgUrl ? { url: orgUrl } : {}),
       ...(sameAs.length ? { sameAs } : {}),
-      ...(settings.logoUrl ? { logo: settings.logoUrl } : {}),
+      ...(settings.logoUrl
+        ? { logo: { "@type": "ImageObject", url: settings.logoUrl } }
+        : {}),
     });
   }
   return JSON.stringify({ "@context": "https://schema.org", "@graph": graph });
@@ -328,13 +336,18 @@ export function buildArticleJsonLd(
     publishedAt?: Date | null;
     updatedAt?: Date | null;
     authorName?: string;
+    inLanguage?: string;
   },
 ): string {
+  const base = (settings.canonicalBase || siteUrl).replace(/\/+$/, "");
+  const orgId = `${base}/#organization`;
   return JSON.stringify({
     "@context": "https://schema.org",
     "@type": "Article",
+    "@id": `${input.url}#article`,
     headline: input.title,
     description: input.description,
+    inLanguage: input.inLanguage ?? "en",
     ...(input.image ? { image: [input.image] } : {}),
     ...(input.publishedAt ? { datePublished: input.publishedAt.toISOString() } : {}),
     ...(input.updatedAt ? { dateModified: input.updatedAt.toISOString() } : {}),
@@ -343,6 +356,7 @@ export function buildArticleJsonLd(
       ? {
           publisher: {
             "@type": "Organization",
+            "@id": orgId,
             ...(settings.organizationName ? { name: settings.organizationName } : {}),
             ...(settings.logoUrl
               ? { logo: { "@type": "ImageObject", url: settings.logoUrl } }

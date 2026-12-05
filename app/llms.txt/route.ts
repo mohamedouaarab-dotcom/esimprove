@@ -1,6 +1,6 @@
 import { getDb } from "@/lib/db/client";
 import { siteUrl } from "@/lib/config";
-import { buildLlmsTxt } from "@/lib/llms-txt";
+import { getLlmsBody } from "@/lib/llms-txt";
 import { loadSeoSettings } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +9,7 @@ export async function GET(): Promise<Response> {
   const db = await getDb();
   const settings = await loadSeoSettings(db);
   const base = (settings.canonicalBase || siteUrl).replace(/\/+$/, "");
-  const body = await buildLlmsTxt(db, base);
+  const body = await getLlmsBody(db, "short", base);
   return new Response(body, {
     headers: {
       "content-type": "text/markdown; charset=utf-8",

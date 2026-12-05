@@ -14,6 +14,7 @@ export interface CartLine {
   planSlug: string;
   destinationName: string;
   destinationSlug: string;
+  countryCode: string;
   dataMb: number;
   validityDays: number;
   taxBps: number;
@@ -51,6 +52,7 @@ export async function getCartView(db: Database, token: string): Promise<CartView
       planSlug: plans.slug,
       destinationName: destinations.name,
       destinationSlug: destinations.slug,
+      countryCode: destinations.countryCode,
       dataMb: plans.dataMb,
       validityDays: plans.validityDays,
       taxBps: plans.taxBps,

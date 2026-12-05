@@ -70,7 +70,13 @@ export async function proxy(request: NextRequest) {
   const { locale: prefixLocale, pathname: unlocalizedPath } = splitLocalePath(pathname);
   const csp = contentSecurityPolicy(nonce, unlocalizedPath);
   const cookieLocale = request.cookies.get(LOCALE_COOKIE)?.value;
-  const activeLocale = prefixLocale ?? (isLocale(cookieLocale) ? cookieLocale : defaultLocale);
+
+  // URL is the single source of truth for language. For unprefixed paths (the
+  // English canonical), always serve English — regardless of any saved cookie.
+  // Only the bare root is redirected when a non-English preference is saved,
+  // so returning visitors reach /ar/, /fr/, or /es/ from the homepage while
+  // every other English URL (/destinations/japan, /plans/…) stays English.
+  const activeLocale = prefixLocale ?? defaultLocale;
 
   // Fail closed on a misconfigured deployment before serving application
   // routes. /api/health stays reachable so the owner can see a safe, generic
@@ -99,6 +105,16 @@ export async function proxy(request: NextRequest) {
       }),
       csp,
     );
+  }
+
+  // Redirect the bare root to the visitor's saved locale so returning visitors
+  // land on their preferred language. Every other path stays in English when
+  // accessed without a locale prefix — /destinations/japan is always English.
+  if (unlocalizedPath === "/" && !prefixLocale && isLocale(cookieLocale) && cookieLocale !== defaultLocale) {
+    const redirectUrl = new URL(`/${cookieLocale}`, request.url);
+    const response = withCsp(NextResponse.redirect(redirectUrl, 307), csp);
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   }
 
   // Early gate for authenticated areas: missing session cookie → redirect to

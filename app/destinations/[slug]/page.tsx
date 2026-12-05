@@ -4,8 +4,9 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { getDb } from "@/lib/db/client";
 import {
+  getCatalogSyncTimestamp,
   getDestinationBySlug,
-  getDestinations,
+  getDestinationsForRegion,
   getMultiCountryPlansCovering,
   getPlansForDestination,
 } from "@/lib/catalog";
@@ -17,7 +18,7 @@ import { EditorialGuideCard } from "@/components/blog/editorial-guide-card";
 import { editorialForDestination } from "@/lib/editorial";
 import { formatData, formatMoney } from "@/lib/money";
 import { siteUrl } from "@/lib/config";
-import { absoluteLocalizedUrl } from "@/lib/i18n/config";
+import { absoluteLocalizedUrl, localizedCountryName } from "@/lib/i18n/config";
 import { localizedMetadata } from "@/lib/i18n/metadata";
 import { getI18n } from "@/lib/i18n/server";
 
@@ -27,12 +28,12 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const { t } = await getI18n();
+  const { t, locale } = await getI18n();
   const db = await getDb();
   const row = await getDestinationBySlug(db, slug);
   if (!row) notFound();
   const facts = destinationFacts(await getPlansForDestination(db, row.destination.id));
-  const country = row.destination.name;
+  const country = localizedCountryName(row.destination.countryCode, locale, row.destination.name);
   return localizedMetadata({
     path: `/destinations/${row.destination.slug}`,
     title: facts
@@ -64,13 +65,21 @@ export default async function DestinationPage({
   if (!row) notFound();
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
-  const plans = await getPlansForDestination(db, row.destination.id);
-  const regionDestinations = await getDestinations(db, { regionSlug: row.region.slug });
+  const [plans, regionDestinations, lastSyncedAt] = await Promise.all([
+    getPlansForDestination(db, row.destination.id),
+    getDestinationsForRegion(db, row.region.slug),
+    getCatalogSyncTimestamp(db),
+  ]);
   const otherDestinations = regionDestinations.filter((item) => item.id !== row.destination.id);
   const fromPrice = plans.length > 0 ? Math.min(...plans.map((plan) => plan.priceMinor)) : null;
   const facts = destinationFacts(plans);
   const covering = await getMultiCountryPlansCovering(db, row.destination.countryCode, row.destination.id);
-  const country = row.destination.name;
+  const country = localizedCountryName(row.destination.countryCode, locale, row.destination.name);
+  const regionName = t(`region.${row.region.slug}`);
+  const destinationDescription =
+    locale === "en"
+      ? row.destination.description
+      : t("catalog.destinationDescription", { country });
   const guide = editorialForDestination(row.destination.slug);
   const money = (minor: number) => formatMoney(minor, facts?.currency ?? "USD");
   const dayCount = (count: number) => (count === 1 ? t("dest.oneDay") : t("dest.daysSingle", { days: count }));
@@ -151,13 +160,13 @@ export default async function DestinationPage({
       {
         "@type": "ListItem",
         position: 2,
-        name: row.region.name,
+        name: regionName,
         item: absoluteLocalizedUrl(`/regions/${row.region.slug}`, locale, siteUrl),
       },
       {
         "@type": "ListItem",
         position: 3,
-        name: row.destination.name,
+        name: country,
         item: absoluteLocalizedUrl(`/destinations/${row.destination.slug}`, locale, siteUrl),
       },
     ],
@@ -179,8 +188,8 @@ export default async function DestinationPage({
               "@context": "https://schema.org",
               "@graph": [
                 {
-                  "@type": "Product",
-                  "@id": `${pageUrl}#product`,
+                  "@type": "CollectionPage",
+                  "@id": `${pageUrl}#collection`,
                   name: t("catalog.destinationTitle", { country }),
                   description: t("dest.metaDescription", {
                     country,
@@ -191,26 +200,41 @@ export default async function DestinationPage({
                     minDays: facts.minValidityDays,
                     maxDays: facts.maxValidityDays,
                   }),
-                  category: "Prepaid travel eSIM data plan",
-                  brand: { "@type": "Brand", name: "ESIMPROVE" },
                   url: pageUrl,
-                  offers: {
-                    "@type": "AggregateOffer",
-                    priceCurrency: facts.currency,
-                    lowPrice: (facts.fromPriceMinor / 100).toFixed(2),
-                    highPrice: (facts.toPriceMinor / 100).toFixed(2),
-                    offerCount: facts.planCount,
+                  mainEntity: {
+                    "@type": "ItemList",
+                    "@id": `${pageUrl}#plans`,
+                    itemListElement: plans.slice(0, 10).map((plan, index) => ({
+                      "@type": "ListItem",
+                      position: index + 1,
+                      item: {
+                        "@type": "Product",
+                        name: plan.name,
+                        url: absoluteLocalizedUrl(`/plans/${plan.slug}`, locale, siteUrl),
+                        offers: {
+                          "@type": "Offer",
+                          priceCurrency: plan.currency,
+                          price: (plan.priceMinor / 100).toFixed(2),
+                          availability: "https://schema.org/InStock",
+                        },
+                      },
+                    })),
+                    numberOfItems: facts.planCount,
                   },
                 },
-                {
-                  "@type": "FAQPage",
-                  "@id": `${pageUrl}#faq`,
-                  mainEntity: faq.map((item) => ({
-                    "@type": "Question",
-                    name: item.q,
-                    acceptedAnswer: { "@type": "Answer", text: item.a },
-                  })),
-                },
+                ...(faq.length
+                  ? [
+                      {
+                        "@type": "FAQPage",
+                        "@id": `${pageUrl}#faq`,
+                        mainEntity: faq.map((item) => ({
+                          "@type": "Question",
+                          name: item.q,
+                          acceptedAnswer: { "@type": "Answer", text: item.a },
+                        })),
+                      },
+                    ]
+                  : []),
               ],
             }),
           }}
@@ -222,9 +246,9 @@ export default async function DestinationPage({
             <Link href={href("/destinations")}>{t("catalog.breadcrumbDestinations")}</Link>
           </li>
           <li>
-            <Link href={href(`/regions/${row.region.slug}`)}>{row.region.name}</Link>
+            <Link href={href(`/regions/${row.region.slug}`)}>{regionName}</Link>
           </li>
-          <li aria-current="page">{row.destination.name}</li>
+          <li aria-current="page">{country}</li>
         </ol>
       </nav>
 
@@ -240,9 +264,9 @@ export default async function DestinationPage({
           />
         </div>
         <div className="destination-hero-copy">
-          <p className="eyebrow">{row.region.name}</p>
-          <h1>{t("catalog.destinationTitle", { country: row.destination.name })}</h1>
-          <p className="lead">{row.destination.description}</p>
+          <p className="eyebrow">{regionName}</p>
+          <h1>{t("catalog.destinationTitle", { country })}</h1>
+          <p className="lead">{destinationDescription}</p>
           <div className="pill-row">
             <span className="badge badge-neutral">
               {t("catalog.plansBadge", { count: plans.length })}
@@ -308,6 +332,16 @@ export default async function DestinationPage({
                 <dt>{t("dest.factDelivery")}</dt>
                 <dd>{t("dest.deliveryValue")}</dd>
               </div>
+              {lastSyncedAt ? (
+                <div>
+                  <dt>{t("dest.factUpdated")}</dt>
+                  <dd>
+                    <time dateTime={lastSyncedAt.toISOString()}>
+                      {lastSyncedAt.toLocaleDateString("en", { year: "numeric", month: "short", day: "numeric" })}
+                    </time>
+                  </dd>
+                </div>
+              ) : null}
             </dl>
           </div>
           {picks.length ? (
@@ -401,7 +435,7 @@ export default async function DestinationPage({
         <div className="section-heading">
           <div>
             <p className="eyebrow">{t("catalog.keepExploring")}</p>
-            <h2 id="region-more">{t("catalog.moreIn", { region: row.region.name })}</h2>
+            <h2 id="region-more">{t("catalog.moreIn", { region: regionName })}</h2>
           </div>
         </div>
         <div className="grid grid-4">

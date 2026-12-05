@@ -51,7 +51,7 @@ describe("card checkout never leaves esimprove.com", () => {
 });
 
 describe("wallets on the payment step only", () => {
-  it("allows the Payment Request API (Apple Pay / Google Pay) only on /checkout/pay", async () => {
+  it("allows the Payment Request API on the whole checkout funnel", async () => {
     const rules = await nextConfig.headers!();
     const policyFor = (source: string) =>
       rules
@@ -63,9 +63,36 @@ describe("wallets on the payment step only", () => {
     expect(policyFor("/checkout/pay/:path*")).toBe(CHECKOUT_PAYMENT_PERMISSIONS_POLICY);
     expect(policyFor("/:locale(fr|es|ar)/checkout/pay/:path*")).toBe(CHECKOUT_PAYMENT_PERMISSIONS_POLICY);
     expect(CHECKOUT_PAYMENT_PERMISSIONS_POLICY).toContain('payment=(self "https://cdn.whop.com")');
+
+    // The pay step is reached by redirect() inside a server action, which is a
+    // client-side navigation: the document stays the one served for /checkout, so
+    // its Permissions-Policy is what the embedded form runs under. Granting the
+    // permission only on /checkout/pay left the form blocked until a manual reload.
+    expect(policyFor("/checkout")).toBe(CHECKOUT_PAYMENT_PERMISSIONS_POLICY);
+    expect(policyFor("/:locale(fr|es|ar)/checkout")).toBe(CHECKOUT_PAYMENT_PERMISSIONS_POLICY);
+
     // The checkout rules come last so they override the site-wide rule.
-    const lastSources = rules.slice(-2).map((rule) => rule.source);
-    expect(lastSources).toEqual(["/checkout/pay/:path*", "/:locale(fr|es|ar)/checkout/pay/:path*"]);
+    const lastSources = rules.slice(-4).map((rule) => rule.source);
+    expect(lastSources).toEqual([
+      "/checkout",
+      "/:locale(fr|es|ar)/checkout",
+      "/checkout/pay/:path*",
+      "/:locale(fr|es|ar)/checkout/pay/:path*",
+    ]);
+  });
+
+  it("retries a failed first load quietly instead of showing the retry screen", () => {
+    const component = readFileSync("components/whop-embedded-checkout.tsx", "utf8");
+    // The SDK's own retry is used before the customer is ever shown an error.
+    expect(component).toMatch(/retry/);
+    expect(component).toMatch(/setTimeout\(retry/);
+    expect(component).toMatch(/attempts\.current < LOAD_ATTEMPTS/);
+    // The error screen is a last resort, not the first failure.
+    expect(component).toMatch(/setFailed\(true\)/);
+    expect(component).not.toMatch(/onLoadError=\{\(\) => setFailed\(true\)\}/);
+    // Nothing reloads the page automatically.
+    expect(component).toMatch(/onClick=\{\(\) => window\.location\.reload\(\)\}/);
+    expect(component).not.toMatch(/setTimeout\(\(\) => window\.location\.reload/);
   });
 
   it("lets Google Pay and Apple Pay load inside the live payment form", () => {

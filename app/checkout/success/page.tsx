@@ -8,6 +8,7 @@ import { OrderDetail } from "@/components/order-detail";
 import { OrderProgressTracker } from "@/components/order-progress-tracker";
 import { getOrderProgress } from "@/lib/order-progress";
 import { GuestAccessCard } from "@/components/guest-access-card";
+import { PaymentOutcomeTracker } from "@/components/payment-outcome-tracker";
 import { ArrowRight } from "@/components/icons";
 import { getI18n } from "@/lib/i18n/server";
 import { localizedMetadata } from "@/lib/i18n/metadata";
@@ -55,10 +56,17 @@ export default async function CheckoutSuccessPage({
 
   const paid = view.order.paymentStatus === "paid";
   const failed = view.order.paymentStatus === "failed";
+  const paymentMethod = view.cryptoPayment ? "crypto" : "card";
   const progress = await getOrderProgress(db, view.order.id);
 
   return (
     <>
+      <PaymentOutcomeTracker
+        orderId={view.order.id}
+        paymentStatus={view.order.paymentStatus}
+        paymentMethod={paymentMethod}
+        currency={view.order.currency}
+      />
       <div className="section-heading">
         <div>
           <p className="eyebrow">{t("order.eyebrow")}</p>

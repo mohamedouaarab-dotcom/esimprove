@@ -23,6 +23,8 @@
  * - `style-src` needs `'unsafe-inline'` for framework inline style attributes.
  */
 
+import { postHogCspOrigins } from "./observability/posthog-config";
+
 export interface ContentSecurityPolicyOptions {
   /** Fresh per-request nonce. A policy without a nonce blocks inline scripts. */
   nonce?: string;
@@ -180,6 +182,8 @@ export function buildContentSecurityPolicy(
   if (development) scriptSources.push("'unsafe-eval'");
 
   const connectSources = ["'self'", ...GA4_COLLECT_SRC];
+  // PostHog's collection host is added only when a project key is configured.
+  connectSources.push(...postHogCspOrigins());
   if (development) connectSources.push("ws:", "wss:");
 
   const whop = options.whopElements ? WHOP_ELEMENTS_CSP[options.whopElements] : null;

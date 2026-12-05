@@ -14,9 +14,18 @@ export interface DeviceBrand {
 }
 
 /**
- * Illustrative demo data only. It is deliberately conservative and must not be
- * treated as an official compatibility database or a guarantee of eSIM support.
+ * Illustrative data reviewed November 2026 from Apple, Samsung and Google
+ * specification pages. It is deliberately conservative and must not be treated
+ * as an official compatibility database or a guarantee of eSIM support.
+ * Update `compatibility.lastChecked` in the i18n dictionary when this is next reviewed.
  */
+export const COMPATIBILITY_LAST_REVIEWED = "2026-11-01";
+export const COMPATIBILITY_SOURCES = [
+  { name: "Apple eSIM support", url: "https://support.apple.com/en-us/111876" },
+  { name: "Samsung eSIM support", url: "https://www.samsung.com/global/galaxy/what-is/esim/" },
+  { name: "Google Pixel eSIM support", url: "https://support.google.com/pixelphone/answer/7645007" },
+];
+
 export const deviceBrands: DeviceBrand[] = [
   {
     id: "apple",

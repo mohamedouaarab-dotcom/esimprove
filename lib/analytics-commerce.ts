@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, ilike, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "@/lib/db/client";
 import {
   auditLogs,
@@ -265,6 +265,69 @@ export async function getDemoOrderValue(db: Database, range: CommerceRange): Pro
   }
 
   return { byCurrency, primaryCurrency: primary, series, totalMinor };
+}
+
+export interface VerifiedRevenueRow {
+  currency: string;
+  totalMinor: number;
+  orders: number;
+  demoOrders: number;
+  liveOrders: number;
+}
+
+export interface VerifiedRevenue {
+  byCurrency: VerifiedRevenueRow[];
+  totalOrders: number;
+  totalMinor: number;
+}
+
+/**
+ * Gross paid order value from verified order records only: a paid or
+ * partially-refunded payment status and a recorded `paidAt` timestamp.
+ * Refunded and disputed orders are excluded because they are no longer paid
+ * revenue. This is intentionally independent of PostHog and of analytics
+ * consent, so it can be reconciled against payment providers.
+ */
+export async function getVerifiedRevenue(
+  db: Database,
+  range: { from: Date; to: Date },
+): Promise<VerifiedRevenue> {
+  const rows = await db
+    .select({
+      currency: orders.currency,
+      totalMinor: sql<number>`coalesce(sum(${orders.totalMinor}), 0)`,
+      orders: count(),
+      demoOrders: sql<number>`sum(case when ${orders.isDemo} then 1 else 0 end)::int`,
+    })
+    .from(orders)
+    .where(
+      and(
+        inArray(orders.paymentStatus, ["paid", "partially_refunded"]),
+        isNotNull(orders.paidAt),
+        gte(orders.paidAt, range.from),
+        lt(orders.paidAt, range.to),
+      ),
+    )
+    .groupBy(orders.currency)
+    .orderBy(desc(count()));
+
+  const byCurrency = rows.map((row) => {
+    const orderCount = Number(row.orders);
+    const demoOrders = Number(row.demoOrders);
+    return {
+      currency: row.currency,
+      totalMinor: Number(row.totalMinor),
+      orders: orderCount,
+      demoOrders,
+      liveOrders: Math.max(0, orderCount - demoOrders),
+    };
+  });
+
+  return {
+    byCurrency,
+    totalOrders: byCurrency.reduce((sum, row) => sum + row.orders, 0),
+    totalMinor: byCurrency.reduce((sum, row) => sum + row.totalMinor, 0),
+  };
 }
 
 /* ------------------------------------------------------------------ */

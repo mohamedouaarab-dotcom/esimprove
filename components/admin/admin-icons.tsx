@@ -37,7 +37,9 @@ export type AdminIconName =
   | "send"
   | "check"
   | "clock"
-  | "more";
+  | "more"
+  | "sun"
+  | "moon";
 
 const PATHS: Record<AdminIconName, string[]> = {
   home: ["M3 10.5 12 3l9 7.5", "M5 9.5V21h14V9.5", "M9.5 21v-6h5v6"],
@@ -76,6 +78,8 @@ const PATHS: Record<AdminIconName, string[]> = {
   check: ["M20 6 9 17l-5-5"],
   clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z", "M12 7v5l3 2"],
   more: ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
+  sun: ["M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z", "M12 1v2", "M12 21v2", "M4.2 4.2l1.4 1.4", "M18.4 18.4l1.4 1.4", "M1 12h2", "M21 12h2", "M4.2 19.8l1.4-1.4", "M18.4 5.6l1.4-1.4"],
+  moon: ["M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"],
 };
 
 export function AdminIcon({ name, size = 18, ...props }: { name: AdminIconName; size?: number } & SVGProps<SVGSVGElement>) {

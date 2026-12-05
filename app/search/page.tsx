@@ -14,6 +14,7 @@ export async function generateMetadata(): Promise<Metadata> {
     path: "/search",
     title: t("search.metaTitle"),
     description: t("search.metaDescription"),
+    robots: { index: false, follow: true },
   });
 }
 
@@ -48,13 +49,19 @@ export default async function SearchPage({
         ) : (
           <div className="pill-row">
             <span className="muted small">{t("search.try")}</span>
-            {["Japan", "Europe", "5 GB", "United States", "Thailand"].map((term) => (
+            {[
+              { label: t("search.suggestJapan"), q: "Japan" },
+              { label: t("search.suggestEurope"), q: "Europe" },
+              { label: "5 GB", q: "5 GB" },
+              { label: t("search.suggestUS"), q: "United States" },
+              { label: t("search.suggestThailand"), q: "Thailand" },
+            ].map(({ label, q: term }) => (
               <Link
                 key={term}
                 className="badge badge-neutral"
                 href={href(`/search?q=${encodeURIComponent(term)}`)}
               >
-                {term}
+                {label}
               </Link>
             ))}
           </div>

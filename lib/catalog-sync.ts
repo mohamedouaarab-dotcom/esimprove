@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { invalidateCatalogCache } from "@/lib/catalog";
 import type { Database } from "@/lib/db/client";
 import { destinations, plans, regions } from "@/lib/db/schema";
 import { getSupplierAdapter } from "@/lib/integrations/supplier";
@@ -111,6 +112,9 @@ export async function runCatalogSync(
         .where(eq(plans.id, plan.id));
       archived += 1;
     }
+
+    // Plans may have been created, repriced, or archived.
+    invalidateCatalogCache();
 
     await recordProviderSyncJob(db, {
       providerKey,

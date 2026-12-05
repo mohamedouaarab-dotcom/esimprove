@@ -26,6 +26,7 @@ import { WorldMap } from "@/components/home/world-map";
 import { HomeBlogSection } from "@/components/home/blog-section";
 import { localizedMetadata } from "@/lib/i18n/metadata";
 import { getI18n } from "@/lib/i18n/server";
+import { localizedCountryName } from "@/lib/i18n/config";
 import {
   ArrowRight,
   CheckIcon,
@@ -49,7 +50,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function HomePage() {
-  const { t, href } = await getI18n();
+  const { t, href, locale } = await getI18n();
   const db = await getDb();
   const [regions, destinations, plans] = await Promise.all([
     getRegions(db),
@@ -78,10 +79,10 @@ export default async function HomePage() {
       const plan = cheapestPlanByDestination.get(destination.slug) ?? null;
       return {
         slug: destination.slug,
-        name: destination.name,
+        name: localizedCountryName(destination.countryCode, locale, destination.name),
         countryCode: destination.countryCode,
         coverage: destination.coverage,
-        regionName: destination.regionName,
+        regionName: t(`region.${destination.regionSlug}`),
         planCount: destination.planCount,
         fromPriceMinor: destination.fromPriceMinor,
         fromValidityDays: plan?.validityDays ?? null,
@@ -92,7 +93,7 @@ export default async function HomePage() {
 
   const explorerRegions = regions.map((region) => ({
     slug: region.slug,
-    name: region.name,
+    name: t(`region.${region.slug}`),
     description: region.description,
     destinationCount: region.destinationCount,
     planCount: region.planCount,
@@ -105,7 +106,7 @@ export default async function HomePage() {
     if (!plan) continue;
     phoneDestinations.push({
       slug: destination.slug,
-      name: destination.name,
+      name: localizedCountryName(destination.countryCode, locale, destination.name),
       countryCode: destination.countryCode,
       planName: plan.name,
       dataMb: plan.dataMb,
@@ -117,7 +118,7 @@ export default async function HomePage() {
 
   const phoneRegions: PhoneRegion[] = regions.map((region) => ({
     slug: region.slug,
-    name: region.name,
+    name: t(`region.${region.slug}`),
     destinationCount: region.destinationCount,
     planCount: region.planCount,
     fromPriceMinor: region.fromPriceMinor,
@@ -126,7 +127,7 @@ export default async function HomePage() {
   // Phone carousel screens — every value below comes from the live catalog.
   const toPackage = (destination: (typeof destinations)[number]): PhonePackage => ({
     slug: destination.slug,
-    name: destination.name,
+    name: localizedCountryName(destination.countryCode, locale, destination.name),
     countryCode: destination.countryCode,
     coverage: destination.coverage ?? [],
     planCount: destination.planCount,
@@ -206,8 +207,10 @@ export default async function HomePage() {
   const ctaFlagDestinations = featuredDestinations.slice(0, 4);
   const searchSuggestions = Array.from(
     new Set([
-      ...featuredDestinations.map((destination) => destination.name),
-      ...regions.map((region) => region.name),
+      ...featuredDestinations.map((destination) =>
+        localizedCountryName(destination.countryCode, locale, destination.name),
+      ),
+      ...regions.map((region) => t(`region.${region.slug}`)),
       "5 GB",
       "10 GB",
     ]),
@@ -411,7 +414,7 @@ export default async function HomePage() {
                   className="es-text-link"
                   href={href(`/destinations/${flexibleDestination.slug}`)}
                 >
-                  {t("home.features.seePlans", { country: flexibleDestination.name })}{" "}
+                  {t("home.features.seePlans", { country: localizedCountryName(flexibleDestination.countryCode, locale, flexibleDestination.name) })}{" "}
                   <ArrowRight />
                 </Link>
               ) : null}
