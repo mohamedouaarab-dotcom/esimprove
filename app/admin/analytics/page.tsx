@@ -35,6 +35,7 @@ import {
 } from "@/lib/analytics-commerce";
 import { formatDate, formatMoney } from "@/lib/money";
 import { BarList, LineChart } from "@/components/analytics-charts";
+import { DonutChart, FunnelChart, MiniSparkline, DashboardAutoRefresh } from "@/components/analytics-dashboard-charts";
 import { FUNNEL_STAGES, getFunnelReport, getScrollReport, type FunnelGroup } from "@/lib/analytics-funnel";
 import {
   getPostHogAnalytics,
@@ -50,6 +51,7 @@ export const metadata: Metadata = {
 };
 
 const TABS = [
+  { key: "dashboard", label: "Dashboard" },
   { key: "posthog", label: "PostHog" },
   { key: "commerce", label: "Commerce" },
   { key: "overview", label: "Overview" },
@@ -117,7 +119,7 @@ export default async function AdminAnalyticsPage({
   const params = await searchParams;
   const tab = TABS.some((entry) => entry.key === stringParam(params, "tab"))
     ? stringParam(params, "tab")
-    : "posthog";
+    : "dashboard";
   const isPostHog = tab === "posthog";
   const isCommerce = tab === "commerce";
   const postHogRange = resolvePostHogRange(stringParam(params, "range") || "7d");
@@ -187,7 +189,9 @@ export default async function AdminAnalyticsPage({
         </nav>
       </section>
 
-      {tab === "posthog" ? (
+      {tab === "dashboard" ? (
+        <DashboardView db={db} range={webRange} />
+      ) : tab === "posthog" ? (
         <PostHogTab db={db} range={postHogRange} />
       ) : tab === "commerce" ? (
         <CommerceTab db={db} range={commerceRange} />
@@ -239,6 +243,268 @@ function EmptyState() {
 
 type Db = Awaited<ReturnType<typeof getDb>>;
 type Range = ReturnType<typeof resolveAnalyticsRange>;
+
+function countryFlag(code: string | null): string {
+  if (!code || code.length !== 2) return "";
+  return String.fromCodePoint(
+    ...code.toUpperCase().split("").map((c) => 0x1f1e6 + c.charCodeAt(0) - 65),
+  );
+}
+
+const DEVICE_COLORS: Record<string, string> = {
+  desktop: "#2563eb",
+  mobile: "#3b82f6",
+  tablet: "#16a34a",
+  unknown: "#94a3b8",
+};
+
+const SOURCE_COLORS: Record<string, string> = {
+  direct: "#2563eb",
+  search: "#a855f7",
+  social: "#16a34a",
+  referral: "#f59e0b",
+  ai: "#ec4899",
+  unknown: "#94a3b8",
+};
+
+const KPI_ICONS = [
+  { emoji: "👥", bg: "#dbeafe", fg: "#2563eb" },
+  { emoji: "👁", bg: "#f3e8ff", fg: "#7c3aed" },
+  { emoji: "🛒", bg: "#dcfce7", fg: "#16a34a" },
+  { emoji: "✓", bg: "#fff7ed", fg: "#f59e0b" },
+];
+
+async function DashboardView({ db, range }: { db: Db; range: Range }) {
+  const [overview, geo, pages, sources, funnel, recent] = await Promise.all([
+    getAnalyticsOverview(db, range),
+    getGeoBreakdown(db, range),
+    getPageBreakdown(db, range),
+    getSourceBreakdown(db, range),
+    getFunnelReport(db, range),
+    getRecentActivity(db, 10),
+  ]);
+  const c = overview.current;
+  const p = overview.previous;
+  const checkoutStarts = funnel.stages.find((s) => s.key === "checkout_started")?.count ?? 0;
+
+  const kpis = [
+    { label: "Total Visitors", value: c.visitors.toLocaleString(), change: percentChange(c.visitors, p.visitors), trend: overview.trend.map((d) => d.visitors) },
+    { label: "Page Views", value: c.pageViews.toLocaleString(), change: percentChange(c.pageViews, p.pageViews), trend: overview.trend.map((d) => d.pageViews) },
+    { label: "Checkout Starts", value: checkoutStarts.toLocaleString(), change: null as number | null, trend: [] as number[] },
+    { label: "Completed Orders", value: funnel.paidOrders.toLocaleString(), change: null as number | null, trend: [] as number[] },
+  ];
+
+  const deviceSegments = sources.devices.map((d) => ({
+    label: d.deviceType,
+    value: d.sessions,
+    color: DEVICE_COLORS[d.deviceType.toLowerCase()] ?? "#94a3b8",
+  }));
+
+  const sourceSegments = sources.sources.map((s) => ({
+    label: s.source,
+    value: s.sessions,
+    color: SOURCE_COLORS[s.source.toLowerCase()] ?? "#94a3b8",
+  }));
+
+  const totalSessions = sources.devices.reduce((sum, d) => sum + d.sessions, 0);
+  const checkoutRate = c.visitors > 0 ? ((checkoutStarts / c.visitors) * 100).toFixed(1) : "0";
+
+  return (
+    <>
+      <DashboardAutoRefresh intervalMs={60_000} />
+
+      {/* Title row with live badge */}
+      <div className="dash-header">
+        <div>
+          <h2 className="dash-title">Website Visitors Analysis</h2>
+          <p className="muted">Real-time and historical insights about your website visitors</p>
+        </div>
+        <div className="dash-updated">
+          <span className="dash-live-dot" />
+          Data updated: just now
+        </div>
+      </div>
+
+      {/* KPI Cards — mockup style with icon circles */}
+      <div className="dash-kpi-grid">
+        {kpis.map((kpi, i) => {
+          const icon = KPI_ICONS[i]!;
+          return (
+            <article className="dash-kpi-card" key={kpi.label}>
+              <span className="dash-kpi-icon" style={{ background: icon.bg, color: icon.fg }}>{icon.emoji}</span>
+              <div className="dash-kpi-body">
+                <span className="dash-kpi-value">{kpi.value}</span>
+                <span className="dash-kpi-label">{kpi.label}</span>
+              </div>
+              <div className="dash-kpi-right">
+                {kpi.change !== null ? (
+                  <span className={`dash-kpi-change ${kpi.change >= 0 ? "is-up" : "is-down"}`}>
+                    ↑ {kpi.change >= 0 ? "+" : ""}{kpi.change}%
+                  </span>
+                ) : null}
+                {kpi.trend.length > 1 ? <MiniSparkline data={kpi.trend} color={icon.fg} /> : null}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {/* Row 2: Visitors by Country (wide) + Devices & Sources (stacked right) */}
+      <div className="dash-row-map">
+        <section className="card section-tight">
+          <div className="dash-card-head">
+            <h2>🌐 Visitors by Country</h2>
+            <Link className="dash-view-all" href={`/admin/analytics?tab=geo&range=${range.key}`}>View all →</Link>
+          </div>
+          {geo.length === 0 ? (
+            <p className="muted">No country data available yet. Country headers depend on the hosting platform.</p>
+          ) : (
+            <div className="dash-geo-list">
+              {geo.slice(0, 8).map((row) => (
+                <div className="dash-geo-row" key={row.countryCode ?? "unknown"}>
+                  <span className="dash-geo-flag">{countryFlag(row.countryCode)}</span>
+                  <Link className="dash-geo-name link" href={`/admin/analytics?tab=geo&range=${range.key}&country=${row.countryCode ?? ""}`}>
+                    {countryName(row.countryCode)}
+                  </Link>
+                  <span className="dash-geo-pct">{row.percentage}%</span>
+                </div>
+              ))}
+              {geo.length > 8 ? (
+                <div className="dash-geo-row">
+                  <span className="dash-geo-flag">🌍</span>
+                  <span className="dash-geo-name muted">Other Countries</span>
+                  <span className="dash-geo-pct">{(100 - geo.slice(0, 8).reduce((s, r) => s + r.percentage, 0)).toFixed(1)}%</span>
+                </div>
+              ) : null}
+            </div>
+          )}
+        </section>
+
+        <div className="dash-right-col">
+          <section className="card section-tight">
+            <div className="dash-card-head">
+              <h2>📱 Visitors by Device</h2>
+              <Link className="dash-view-all" href={`/admin/analytics?tab=sources&range=${range.key}`}>View details →</Link>
+            </div>
+            <DonutChart
+              segments={deviceSegments}
+              total={totalSessions}
+              centerLabel="Total"
+              ariaLabel="Sessions by device type"
+              size={120}
+            />
+          </section>
+
+          <section className="card section-tight">
+            <div className="dash-card-head">
+              <h2>📊 Traffic Sources</h2>
+              <Link className="dash-view-all" href={`/admin/analytics?tab=sources&range=${range.key}`}>View details →</Link>
+            </div>
+            <DonutChart
+              segments={sourceSegments}
+              total={totalSessions}
+              centerLabel="Total"
+              ariaLabel="Sessions by traffic source"
+              size={120}
+            />
+          </section>
+        </div>
+      </div>
+
+      {/* Row 3: Top Pages + Visitor Trend + Key Insights */}
+      <div className="dash-row-bottom">
+        <section className="card section-tight">
+          <div className="dash-card-head">
+            <h2>📄 Top Pages</h2>
+            <Link className="dash-view-all" href={`/admin/analytics?tab=pages&range=${range.key}`}>View all →</Link>
+          </div>
+          {pages.length === 0 ? (
+            <p className="muted">No page views recorded yet.</p>
+          ) : (
+            <ol className="dash-top-pages">
+              {pages.slice(0, 5).map((page, i) => {
+                const maxViews = pages[0]?.pageViews ?? 1;
+                const pct = maxViews > 0 ? (page.pageViews / maxViews) * 100 : 0;
+                return (
+                  <li key={page.path} className="dash-page-row">
+                    <span className="dash-page-rank">{i + 1}.</span>
+                    <span className="dash-page-path">{page.path}</span>
+                    <div className="dash-page-bar-wrap">
+                      <div className="dash-page-bar" style={{ width: `${Math.max(6, pct)}%` }} />
+                    </div>
+                    <span className="dash-page-pct">
+                      {c.pageViews > 0 ? `${((page.pageViews / c.pageViews) * 100).toFixed(1)}%` : "—"}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </section>
+
+        <section className="card section-tight">
+          <div className="dash-card-head">
+            <h2>📈 Visitor Trend</h2>
+          </div>
+          <LineChart
+            ariaLabel={`Visitors per day for ${range.label}`}
+            data={overview.trend.map((d) => ({ label: d.date, value: d.visitors }))}
+            color="var(--a-blue)"
+          />
+        </section>
+
+        <section className="card section-tight">
+          <div className="dash-card-head">
+            <h2>💡 Key Insights</h2>
+          </div>
+          <div className="dash-insights-list">
+            <div className="dash-insight">
+              <span className="dash-insight-icon" style={{ background: "#dbeafe", color: "#2563eb" }}>📈</span>
+              <div>
+                <strong>
+                  {percentChange(c.visitors, p.visitors) !== null
+                    ? `${percentChange(c.visitors, p.visitors)! >= 0 ? "+" : ""}${percentChange(c.visitors, p.visitors)}% more visitors`
+                    : "No comparison data yet"}
+                </strong>
+                <span className="muted small">Compared to the previous {range.days} days</span>
+              </div>
+            </div>
+            {geo[0] ? (
+              <div className="dash-insight">
+                <span className="dash-insight-icon" style={{ background: "#dcfce7", color: "#16a34a" }}>🌍</span>
+                <div>
+                  <strong>Top country: {countryName(geo[0].countryCode)}</strong>
+                  <span className="muted small">{geo[0].percentage}% of all visitors</span>
+                </div>
+              </div>
+            ) : null}
+            <div className="dash-insight">
+              <span className="dash-insight-icon" style={{ background: "#f3e8ff", color: "#7c3aed" }}>🛒</span>
+              <div>
+                <strong>Checkout rate: {checkoutRate}%</strong>
+                <span className="muted small">
+                  {c.visitors > 0 ? `${checkoutStarts} of ${c.visitors.toLocaleString()} visitors` : "No visitor data yet"}
+                </span>
+              </div>
+            </div>
+            <div className="dash-insight">
+              <span className="dash-insight-icon" style={{ background: "#fff7ed", color: "#f59e0b" }}>⏱</span>
+              <div>
+                <strong>Avg session: {formatDuration(c.avgSessionSeconds)}</strong>
+                <span className="muted small">{c.pagesPerSession ?? "—"} pages/session</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <p className="muted small">
+        First-party anonymous analytics. Internal/admin traffic excluded. Country data depends on the
+        hosting platform. Detailed breakdowns available in the other tabs above.
+      </p>
+    </>
+  );
+}
 
 async function OverviewTab({ db, range }: { db: Db; range: Range }) {
   const [overview, geo, pages, sources] = await Promise.all([
