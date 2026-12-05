@@ -92,6 +92,7 @@ export const REQUEST_RATE_LIMITS = {
   // Browser polling runs every 15 seconds (4/minute). Leave room for manual
   // checks without allowing an unauthenticated caller to hammer the endpoint.
   cryptoVerify: { key: "crypto:verify", limit: 30, windowSeconds: 60 },
+  checkout: { key: "checkout:create", limit: 5, windowSeconds: 900 },
 } as const;
 
 export type RequestRateLimitScope = keyof typeof REQUEST_RATE_LIMITS;

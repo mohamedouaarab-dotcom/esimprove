@@ -12,6 +12,8 @@ import { recordConsentEvent } from "@/lib/consent";
 import { rememberGuestOrder } from "@/lib/guest-orders";
 import { isCheckoutPaymentMethod } from "@/lib/checkout-payment";
 import { onlineCheckoutAvailable, paymentProviderKey } from "@/lib/config";
+import { checkRequestRateLimit } from "@/lib/rate-limit";
+import { headers } from "next/headers";
 
 type CheckoutState = { error?: string };
 
@@ -45,8 +47,13 @@ export async function createCheckoutAction(
     };
   }
 
-  // No email, name or country: guests stay anonymous, and a signed-in
-  // customer's details come from their account (never from the form).
+  const db = await getDb();
+  const reqHeaders = await headers();
+  const rl = await checkRequestRateLimit(db, "checkout", reqHeaders);
+  if (!rl.allowed) {
+    return { error: "Too many checkout attempts. Please wait a few minutes and try again." };
+  }
+
   const parsed = checkoutSchema.safeParse({
     terms: formString(formData, "terms"),
     immediateSupply: formString(formData, "immediateSupply"),
@@ -73,7 +80,6 @@ export async function createCheckoutAction(
     return { error: "Card payments are coming soon. Please pay with crypto (USDT BEP-20)." };
   }
 
-  const db = await getDb();
   if (parsed.data.termsVersion !== LEGAL_DOCUMENT_VERSION) {
     return {
       error:
