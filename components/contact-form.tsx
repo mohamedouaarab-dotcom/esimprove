@@ -16,9 +16,10 @@ function ErrorMessage({ error }: { error?: string }) {
   );
 }
 
-export function ContactForm({ defaultEmail = "", defaultName = "" }: {
+export function ContactForm({ defaultEmail = "", defaultName = "", defaultSubject = "" }: {
   defaultEmail?: string;
   defaultName?: string;
+  defaultSubject?: string;
 }) {
   const { t, href } = useI18n();
   const [state, formAction, pending] = useActionState<ContactFormState, FormData>(
@@ -78,6 +79,7 @@ export function ContactForm({ defaultEmail = "", defaultName = "" }: {
             required
             minLength={3}
             maxLength={160}
+            defaultValue={defaultSubject}
           />
         </div>
         <div className="field">

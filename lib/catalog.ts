@@ -4,6 +4,7 @@ import { cache as requestCache } from "react";
 import { getDb, type Database } from "@/lib/db/client";
 import { destinations, plans, regions, supplierConnections } from "@/lib/db/schema";
 import { isCountryCode, normalizeCoverage } from "@/lib/flags";
+import { UNLIMITED_DATA_MB } from "@/lib/money";
 
 /*
  * Storefront catalog reads.
@@ -78,6 +79,13 @@ export interface PlanSummary {
   coverage?: string[];
 }
 
+export const PLAN_SORTS = ["price_asc", "price_desc", "data_desc", "value_asc", "newest"] as const;
+export type PlanSort = (typeof PLAN_SORTS)[number];
+
+export function parsePlanSort(value: string | undefined): PlanSort {
+  return PLAN_SORTS.includes(value as PlanSort) ? (value as PlanSort) : "price_asc";
+}
+
 export interface PlanFilters {
   q?: string;
   destination?: string;
@@ -85,7 +93,7 @@ export interface PlanFilters {
   maxPrice?: number;
   minDataMb?: number;
   minValidityDays?: number;
-  sort?: "price_asc" | "price_desc" | "data_desc" | "newest";
+  sort?: PlanSort;
   limit?: number;
 }
 
@@ -223,6 +231,14 @@ async function planRows(db: Database, conditions: SQL[] = [], filters: PlanFilte
       break;
     case "data_desc":
       query = query.orderBy(desc(plans.dataMb), asc(plans.priceMinor));
+      break;
+    case "value_asc":
+      // Cheapest per GB first; unlimited plans have no meaningful per-GB price.
+      query = query.orderBy(
+        sql`case when ${plans.dataMb} >= ${UNLIMITED_DATA_MB} then 1 else 0 end`,
+        sql`${plans.priceMinor}::numeric / nullif(${plans.dataMb}, 0) asc nulls last`,
+        asc(plans.priceMinor),
+      );
       break;
     case "newest":
       query = query.orderBy(desc(plans.createdAt));
@@ -495,6 +511,7 @@ const CACHEABLE_SORTS = new Set<PlanFilters["sort"]>([
   "price_asc",
   "price_desc",
   "data_desc",
+  "value_asc",
   "newest",
 ]);
 

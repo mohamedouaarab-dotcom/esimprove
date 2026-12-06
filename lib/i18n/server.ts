@@ -1,6 +1,5 @@
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 import {
-  LOCALE_COOKIE,
   LOCALE_HEADER,
   defaultLocale,
   isAdminPath,
@@ -34,11 +33,10 @@ function localeFromPathname(pathname: string): Locale | null {
 }
 
 /**
- * Locale precedence:
- * 1. proxy-emitted header (URL prefix wins and is always authoritative),
- * 2. saved cookie (persists across navigation, refresh, and sign-in),
- * 3. English.
- * Administrative routes are operational and always render in English.
+ * The URL is the only source of the rendered language: the proxy derives the
+ * locale header from the path prefix (no prefix = English). The saved locale
+ * cookie is never consulted here; the proxy uses it only to redirect a visitor
+ * landing on the bare "/". Administrative routes always render in English.
  */
 export async function getLocale(): Promise<Locale> {
   const headerList = await headers();
@@ -48,11 +46,7 @@ export async function getLocale(): Promise<Locale> {
   const headerLocale = headerList.get(LOCALE_HEADER);
   if (headerLocale) return resolveLocale(headerLocale);
 
-  const fromPath = localeFromPathname(pathname);
-  if (fromPath) return fromPath;
-
-  const cookieList = await cookies();
-  return resolveLocale(cookieList.get(LOCALE_COOKIE)?.value);
+  return localeFromPathname(pathname) ?? defaultLocale;
 }
 
 export async function getI18n(): Promise<I18n> {

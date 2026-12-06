@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BrandMark } from "@/components/brand-mark";
 import { CookieSettingsButton } from "@/components/analytics-tracker";
+import { WhatsAppButton } from "@/components/whatsapp-button";
 import { LEGAL_CONTACT_EMAIL } from "@/lib/legal-profile";
 import { getI18n } from "@/lib/i18n/server";
 import { localeDescriptors } from "@/lib/i18n/config";
@@ -100,6 +101,7 @@ export async function SiteFooter() {
                 {LEGAL_CONTACT_EMAIL}
               </a>
             </p>
+            <WhatsAppButton className="es-whatsapp-link" />
           </div>
           <div className="es-footer-bottom-links">
             <CookieSettingsButton className="es-footer-link-button" />

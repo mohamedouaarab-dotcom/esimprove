@@ -165,7 +165,7 @@ export default async function PaymentPage({
               <div className="summary-row" key={item.id}>
                 <span>
                   {item.planName}
-                  {item.dataMb ? ` · ${formatData(item.dataMb)}` : ""} × {item.quantity}
+                  {item.dataMb ? ` · ${formatData(item.dataMb, t("common.unlimited"))}` : ""} × {item.quantity}
                 </span>
                 <span dir="ltr">{formatMoney(item.totalMinor, item.currency, locale)}</span>
               </div>

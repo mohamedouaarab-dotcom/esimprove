@@ -89,7 +89,7 @@ export default async function CheckoutPage({
               </div>
               <div className="summary-row">
                 <span>{t("catalog.data")}</span>
-                <span dir="ltr">{formatData(demoPlan.dataMb)}</span>
+                <span dir="ltr">{formatData(demoPlan.dataMb, t("common.unlimited"))}</span>
               </div>
               <div className="summary-row">
                 <span>{t("catalog.validity")}</span>
@@ -244,7 +244,7 @@ export default async function CheckoutPage({
                 <span>
                   {t("checkout.planLine", {
                     country: localizedCountryName(line.countryCode, locale, line.destinationName),
-                    data: formatData(line.dataMb),
+                    data: formatData(line.dataMb, t("common.unlimited")),
                     count: line.quantity,
                   })}
                 </span>

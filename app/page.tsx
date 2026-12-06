@@ -398,7 +398,7 @@ export default async function HomePage() {
                     <span className="es-plan-radio" aria-hidden="true" />
                     <span className="es-plan-option-copy">
                       <strong>
-                        <span dir="ltr">{formatData(plan.dataMb)}</span> ·{" "}
+                        <span dir="ltr">{formatData(plan.dataMb, t("common.unlimited"))}</span> ·{" "}
                         {plan.validityDays} {t("common.days")}
                       </strong>
                       <small>{plan.destinationName}</small>

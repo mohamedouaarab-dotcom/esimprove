@@ -35,7 +35,7 @@ import {
 } from "@/lib/analytics-commerce";
 import { formatDate, formatMoney } from "@/lib/money";
 import { BarList, LineChart } from "@/components/analytics-charts";
-import { DonutChart, FunnelChart, MiniSparkline, DashboardAutoRefresh } from "@/components/analytics-dashboard-charts";
+import { DonutChart, MiniSparkline, DashboardAutoRefresh } from "@/components/analytics-dashboard-charts";
 import { FUNNEL_STAGES, getFunnelReport, getScrollReport, type FunnelGroup } from "@/lib/analytics-funnel";
 import {
   getPostHogAnalytics,
@@ -275,13 +275,12 @@ const KPI_ICONS = [
 ];
 
 async function DashboardView({ db, range }: { db: Db; range: Range }) {
-  const [overview, geo, pages, sources, funnel, recent] = await Promise.all([
+  const [overview, geo, pages, sources, funnel] = await Promise.all([
     getAnalyticsOverview(db, range),
     getGeoBreakdown(db, range),
     getPageBreakdown(db, range),
     getSourceBreakdown(db, range),
     getFunnelReport(db, range),
-    getRecentActivity(db, 10),
   ]);
   const c = overview.current;
   const p = overview.previous;

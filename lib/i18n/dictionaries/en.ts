@@ -316,7 +316,7 @@ export const en = {
   "home.tutorial.step4Body":
     "Give the eSIM a clear label, keep your primary SIM available for calls and messages, and select the travel line for mobile data.",
   "home.tutorial.note":
-    "This build does not issue a working eSIM, QR activation code, or carrier connection. Read the full guides for device-specific steps.",
+    "After payment, your eSIM QR code and manual activation details appear on your order page, usually within a few minutes. Read the full guides for device-specific steps.",
   "home.tutorial.readFull": "Read the full guides",
   "home.tutorial.close": "Close",
   "home.tutorial.videoNote":
@@ -517,6 +517,15 @@ export const en = {
   "catalog.sortPriceDesc": "Price: high to low",
   "catalog.sortDataDesc": "Data: high to low",
   "catalog.sortNewest": "Newest",
+  "contact.whatsapp": "Chat on WhatsApp",
+  "contact.whatsappPrefill": "Hi Esimprove, I have a question about an eSIM.",
+  "order.reviewTitle": "How is your eSIM working?",
+  "order.reviewBody": "We publish only verified reviews from real customers, with your permission. If you have a minute, tell us how the eSIM worked on your trip.",
+  "order.reviewCta": "Share your experience",
+  "contact.reviewSubject": "Review for order {order}",
+  "catalog.sortValueAsc": "Best value (price per GB)",
+  "catalog.pricePerGb": "{price}/GB",
+  "catalog.bundleSummary": "One eSIM for {count} countries.",
   "catalog.filterApply": "Apply filters",
   "catalog.filterReset": "Reset",
   "catalog.filterNote":

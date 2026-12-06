@@ -96,6 +96,21 @@ export async function OrderDetail({
 
       {showActivation ? <EsimActivationPanel orderId={order.id} items={items} /> : null}
 
+      {order.paymentStatus === "paid" && order.fulfillmentStatus === "delivered" ? (
+        <section className="card form" aria-labelledby="order-review-title">
+          <h2 id="order-review-title">{t("order.reviewTitle")}</h2>
+          <p>{t("order.reviewBody")}</p>
+          <p>
+            <Link
+              className="button button-small"
+              href={href(`/contact?review=${encodeURIComponent(order.orderNumber)}#contact-form-title`)}
+            >
+              {t("order.reviewCta")}
+            </Link>
+          </p>
+        </section>
+      ) : null}
+
       {view.cryptoPayment ? (
         <section className="card form" aria-labelledby="order-crypto-title">
           <h2 id="order-crypto-title">{t("order.cryptoPaymentTitle")}</h2>
@@ -167,7 +182,7 @@ export async function OrderDetail({
                       <strong>{item.planName}</strong>
                       <br />
                       <span className="muted small">
-                        {formatData(item.dataMb)} ·{" "}
+                        {formatData(item.dataMb, t("common.unlimited"))} ·{" "}
                         {t("cart.daysValidity", { count: item.validityDays })}
                       </span>
                     </td>

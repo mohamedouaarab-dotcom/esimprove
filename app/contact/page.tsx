@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth/session";
 import { ContactForm } from "@/components/contact-form";
+import { WhatsAppButton } from "@/components/whatsapp-button";
 import {
   ArrowRight,
   CheckIcon,
@@ -22,8 +23,14 @@ export async function generateMetadata(): Promise<Metadata> {
   });
 }
 
-export default async function ContactPage() {
+export default async function ContactPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ review?: string | string[] }>;
+}) {
   const { t, href } = await getI18n();
+  const { review } = await searchParams;
+  const reviewOrder = typeof review === "string" && /^[A-Z0-9-]{4,40}$/i.test(review) ? review : null;
   const helpRoutes = [
     {
       href: "/guides",
@@ -64,6 +71,7 @@ export default async function ContactPage() {
           <Link className="es-button es-button-secondary" href={href("/compatibility")}>
             {t("contact.checkDevice")}
           </Link>
+          <WhatsAppButton className="es-button es-button-secondary" />
         </div>
       </section>
 
@@ -73,7 +81,9 @@ export default async function ContactPage() {
           <h2 id="contact-form-title">{t("contact.formTitle")}</h2>
           <p>{t("contact.formBody")}</p>
         </div>
-        <ContactFormSection />
+        <ContactFormSection
+          subject={reviewOrder ? t("contact.reviewSubject", { order: reviewOrder }) : ""}
+        />
       </section>
 
       <section className="es-page-section" aria-labelledby="support-status-title">
@@ -144,9 +154,9 @@ export default async function ContactPage() {
   );
 }
 
-async function ContactFormSection() {
+async function ContactFormSection({ subject }: { subject: string }) {
   const user = await getCurrentUser();
   return (
-    <ContactForm defaultEmail={user?.email ?? ""} defaultName={user?.name ?? ""} />
+    <ContactForm defaultEmail={user?.email ?? ""} defaultName={user?.name ?? ""} defaultSubject={subject} />
   );
 }

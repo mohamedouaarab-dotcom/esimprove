@@ -333,7 +333,7 @@ export function PhoneShowcase({
                   </div>
                   <div className="es-screen-offer">
                     <div className="es-screen-offer-data">
-                      <strong dir="ltr">{formatData(featured.plan.dataMb)}</strong>
+                      <strong dir="ltr">{formatData(featured.plan.dataMb, t("common.unlimited"))}</strong>
                       <small>{dayCount(featured.plan.validityDays)}</small>
                     </div>
                     <span className="es-screen-offer-price" dir="ltr">
@@ -344,7 +344,7 @@ export function PhoneShowcase({
                     <div className="es-screen-more">
                       {featured.more.map((plan) => (
                         <div key={plan.slug} className="es-screen-more-row">
-                          <strong dir="ltr">{formatData(plan.dataMb)}</strong>
+                          <strong dir="ltr">{formatData(plan.dataMb, t("common.unlimited"))}</strong>
                           <small>{dayCount(plan.validityDays)}</small>
                           <span dir="ltr">{formatMoney(plan.priceMinor, plan.currency)}</span>
                         </div>
@@ -378,7 +378,7 @@ export function PhoneShowcase({
                       <strong>{featured.plan.name}</strong>
                     </div>
                     <div className="es-screen-esim-meta">
-                      <span dir="ltr">{formatData(featured.plan.dataMb)}</span>
+                      <span dir="ltr">{formatData(featured.plan.dataMb, t("common.unlimited"))}</span>
                       <span>{dayCount(featured.plan.validityDays)}</span>
                       <span className="es-screen-esim-ready">
                         <QrIcon />
@@ -522,7 +522,7 @@ export function PhoneShowcase({
                           <span className="es-app-row-copy">
                             <strong>{item.name}</strong>
                             <small>
-                              <span dir="ltr">{formatData(item.dataMb)}</span> · {dayCount(item.validityDays)}
+                              <span dir="ltr">{formatData(item.dataMb, t("common.unlimited"))}</span> · {dayCount(item.validityDays)}
                             </small>
                           </span>
                           <span className="es-app-row-price" dir="ltr">
@@ -655,7 +655,7 @@ export function PhoneShowcase({
                         className={`es-screen-plan${index === 1 || detail.plans.length === 1 ? " is-selected" : ""}`}
                         href={href(`/plans/${plan.slug}`)}
                       >
-                        <strong dir="ltr">{formatData(plan.dataMb)}</strong>
+                        <strong dir="ltr">{formatData(plan.dataMb, t("common.unlimited"))}</strong>
                         <small>{dayCount(plan.validityDays)}</small>
                         <span dir="ltr">{formatMoney(plan.priceMinor, plan.currency)}</span>
                       </Link>

@@ -27,7 +27,13 @@ export async function DestinationCard({ destination }: { destination: Destinatio
         <div className="destination-card-body">
           <p className="eyebrow">{regionName}</p>
           <h3>{countryName}</h3>
-          <p>{destination.summary}</p>
+          <p>
+            {locale === "en"
+              ? destination.summary
+              : (destination.coverage?.length ?? 0) > 1
+                ? t("catalog.bundleSummary", { count: destination.coverage?.length ?? 0 })
+                : t("catalog.destinationSummary", { country: countryName })}
+          </p>
           <div className="destination-card-footer">
             <span>{t("catalog.destinationPlanCount", { count: destination.planCount })}</span>
             {destination.fromPriceMinor !== null ? (

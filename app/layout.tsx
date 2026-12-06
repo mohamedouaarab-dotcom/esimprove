@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { headers } from "next/headers";
+import { cache } from "react";
 import "./globals.css";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
@@ -27,7 +28,10 @@ import {
   localeOg,
   locales,
 } from "@/lib/i18n/config";
+import { DEFAULT_OG_IMAGE } from "@/lib/i18n/metadata";
 
+// Every HTML response carries a per-request CSP nonce (proxy.ts → x-nonce) and
+// the locale header, so pages cannot be statically rendered or ISR-cached.
 export const dynamic = "force-dynamic";
 
 const manrope = localFont({
@@ -41,23 +45,24 @@ const manrope = localFont({
 
 
 
-async function safeSettings(): Promise<SeoSettings | null> {
+// Deduplicated per request: generateMetadata and the layout both need these.
+const safeSettings = cache(async (): Promise<SeoSettings | null> => {
   try {
     const db = await getDb();
     return await loadSeoSettings(db);
   } catch {
     return null;
   }
-}
+});
 
-async function safeLegalSettings(): Promise<LegalSettingsRow> {
+const safeLegalSettings = cache(async (): Promise<LegalSettingsRow> => {
   try {
     const db = await getDb();
     return await loadLegalSettings(db);
   } catch {
     return defaultLegalSettings();
   }
-}
+});
 
 export async function generateMetadata(): Promise<Metadata> {
   const [settings, i18n] = await Promise.all([safeSettings(), getI18n()]);
@@ -67,7 +72,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const base = settings?.canonicalBase || siteUrl;
   const ogDescription = settings?.defaultOgDescription || description;
   const ogTitle = settings?.defaultOgTitle || title;
-  const ogImage = settings?.defaultOgImage;
+  const ogImage = settings?.defaultOgImage || DEFAULT_OG_IMAGE.url;
   const verification = settings?.gscVerificationToken;
   const pathname = i18n.pathname || "/";
   const languages = Object.fromEntries(
@@ -123,13 +128,17 @@ export async function generateMetadata(): Promise<Metadata> {
       siteName: resolvedName,
       type: "website",
       locale: localeOg(i18n.locale),
-      ...(ogImage ? { images: [{ url: ogImage, alt: resolvedName }] } : {}),
+      images: [
+        ogImage === DEFAULT_OG_IMAGE.url
+          ? { ...DEFAULT_OG_IMAGE, alt: resolvedName }
+          : { url: ogImage, alt: resolvedName },
+      ],
     },
     twitter: {
-      card: ogImage ? "summary_large_image" : "summary",
+      card: "summary_large_image",
       title: ogTitle,
       description: ogDescription,
-      ...(ogImage ? { images: [ogImage] } : {}),
+      images: [ogImage],
     },
   };
 }

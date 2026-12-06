@@ -44,12 +44,22 @@ export async function generateMetadata({
           country,
           count: facts.planCount,
           price: formatMoney(facts.fromPriceMinor, facts.currency),
-          minData: formatData(facts.minDataMb),
-          maxData: formatData(facts.maxDataMb),
+          minData: formatData(facts.minDataMb, t("common.unlimited")),
+          maxData: formatData(facts.maxDataMb, t("common.unlimited")),
           minDays: facts.minValidityDays,
           maxDays: facts.maxValidityDays,
         })
       : row.destination.summary || t("catalog.destinationSummary", { country }),
+    openGraph: {
+      images: [
+        {
+          url: `${siteUrl}/og/destination/${row.destination.slug}`,
+          width: 1200,
+          height: 630,
+          alt: t("catalog.destinationTitle", { country }),
+        },
+      ],
+    },
   });
 }
 
@@ -84,7 +94,7 @@ export default async function DestinationPage({
   const money = (minor: number) => formatMoney(minor, facts?.currency ?? "USD");
   const dayCount = (count: number) => (count === 1 ? t("dest.oneDay") : t("dest.daysSingle", { days: count }));
   const days = (min: number, max: number) => (min === max ? dayCount(min) : t("dest.daysRange", { min, max }));
-  const planLabel = (plan: PlanPick) => `${formatData(plan.dataMb)} · ${dayCount(plan.validityDays)}`;
+  const planLabel = (plan: PlanPick) => `${formatData(plan.dataMb, t("common.unlimited"))} · ${dayCount(plan.validityDays)}`;
 
   // Answers are generated only from catalog facts shown on this page.
   const faq: Array<{ q: string; a: string; device?: boolean }> = [];
@@ -195,8 +205,8 @@ export default async function DestinationPage({
                     country,
                     count: facts.planCount,
                     price: money(facts.fromPriceMinor),
-                    minData: formatData(facts.minDataMb),
-                    maxData: formatData(facts.maxDataMb),
+                    minData: formatData(facts.minDataMb, t("common.unlimited")),
+                    maxData: formatData(facts.maxDataMb, t("common.unlimited")),
                     minDays: facts.minValidityDays,
                     maxDays: facts.maxValidityDays,
                   }),
@@ -307,7 +317,7 @@ export default async function DestinationPage({
                 <dt>{t("dest.factData")}</dt>
                 <dd>
                   <span dir="ltr">
-                    {formatData(facts.minDataMb)} – {formatData(facts.maxDataMb)}
+                    {formatData(facts.minDataMb, t("common.unlimited"))} – {formatData(facts.maxDataMb, t("common.unlimited"))}
                   </span>
                   {facts.hasDailyPlans ? ` · ${t("dest.dailyNote")}` : ""}
                 </dd>

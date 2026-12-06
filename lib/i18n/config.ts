@@ -1,3 +1,5 @@
+import { localizedBundleName } from "./bundle-names";
+
 export const LOCALE_COOKIE = "esimprove_locale";
 export const LOCALE_HEADER = "x-esimprove-locale";
 export const LOCALE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
@@ -152,6 +154,7 @@ export const languageAlternates = locales.map((code) => localeDescriptors[code])
  * stored English name when the code is non-standard (e.g. regional/global).
  */
 export function localizedCountryName(countryCode: string, locale: Locale, fallback: string): string {
+  if (!/^[A-Za-z]{2}$/.test(countryCode.trim())) return localizedBundleName(fallback, locale);
   try {
     const intlLocale = localeDescriptors[locale].intlLocale;
     const dn = new Intl.DisplayNames([intlLocale], { type: "region" });

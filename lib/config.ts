@@ -43,6 +43,12 @@ export const siteUrl = (process.env.SITE_URL || DEFAULT_SITE_URL).replace(/\/+$/
 export const appUrl = (process.env.APP_URL?.trim() || siteUrl).replace(/\/+$/, "");
 export const siteName = process.env.NEXT_PUBLIC_SITE_NAME || "Esimprove";
 
+/** International WhatsApp number (digits only), or null when not configured. */
+export function whatsappNumber(): string | null {
+  const digits = (process.env.WHATSAPP_NUMBER ?? "").replace(/\D/g, "");
+  return digits.length >= 8 && digits.length <= 15 ? digits : null;
+}
+
 export const flags = {
   paymentsLive: envFlag("PAYMENTS_LIVE_ENABLED"),
   supplierLive: envFlag("SUPPLIER_LIVE_ENABLED"),

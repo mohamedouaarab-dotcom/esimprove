@@ -6,6 +6,8 @@ import {
   blogArticleTags,
   blogCategories,
   blogTags,
+  destinations as destinationsTable,
+  plans,
 } from "@/lib/db/schema";
 import { getCatalogSyncTimestamp, getDestinations, getRegions } from "@/lib/catalog";
 import { loadSeoSettings } from "@/lib/seo";
@@ -74,7 +76,7 @@ export async function buildSitemap(db: Database): Promise<MetadataRoute.Sitemap>
   const editorialSlugs = new Set(EDITORIAL_ARTICLES.map((article) => article.slug));
   const editorialCategorySlugs = new Set(EDITORIAL_CATEGORIES.map((category) => category.slug));
 
-  const [publishedArticles, categoriesWithArticles, tagsWithArticles] = await Promise.all([
+  const [publishedArticles, categoriesWithArticles, tagsWithArticles, planUpdates] = await Promise.all([
     db
       .select({
         slug: blogArticles.slug,
@@ -121,7 +123,30 @@ export async function buildSitemap(db: Database): Promise<MetadataRoute.Sitemap>
         ),
       )
       .groupBy(blogTags.slug),
+    // Real last-modified date per destination: the newest published plan change.
+    db
+      .select({
+        destinationId: plans.destinationId,
+        regionId: destinationsTable.regionId,
+        lastUpdated: sql<string | Date | null>`max(${plans.updatedAt})`,
+      })
+      .from(plans)
+      .innerJoin(destinationsTable, eq(destinationsTable.id, plans.destinationId))
+      .where(eq(plans.status, "published"))
+      .groupBy(plans.destinationId, destinationsTable.regionId),
   ]);
+
+  const destinationLastMod = new Map<string, Date>();
+  const regionLastMod = new Map<string, Date>();
+  for (const row of planUpdates) {
+    if (!row.lastUpdated) continue;
+    const date = new Date(row.lastUpdated);
+    destinationLastMod.set(row.destinationId, date);
+    const previous = regionLastMod.get(row.regionId);
+    if (!previous || previous < date) regionLastMod.set(row.regionId, date);
+  }
+  const lastModOf = (date: Date | null | undefined) =>
+    date ? { lastModified: date } : catalogLastMod ? { lastModified: catalogLastMod } : {};
 
   return [
     ...staticPaths.map((path) => ({
@@ -139,14 +164,14 @@ export async function buildSitemap(db: Database): Promise<MetadataRoute.Sitemap>
     ...regions.map((region) => ({
       url: `${base}/regions/${region.slug}`,
       alternates: sitemapAlternates(`/regions/${region.slug}`, base),
-      ...(catalogLastMod ? { lastModified: catalogLastMod } : {}),
+      ...lastModOf(regionLastMod.get(region.id)),
       changeFrequency: "weekly" as const,
       priority: 0.7,
     })),
     ...destinations.map((destination) => ({
       url: `${base}/destinations/${destination.slug}`,
       alternates: sitemapAlternates(`/destinations/${destination.slug}`, base),
-      ...(catalogLastMod ? { lastModified: catalogLastMod } : {}),
+      ...lastModOf(destinationLastMod.get(destination.id)),
       changeFrequency: "weekly" as const,
       priority: 0.8,
     })),
@@ -191,13 +216,13 @@ export async function buildSitemap(db: Database): Promise<MetadataRoute.Sitemap>
     })),
     ...categoriesWithArticles.filter((category) => !editorialCategorySlugs.has(category.slug)).map((category) => ({
       url: `${base}/blog/category/${category.slug}`,
-      lastModified: category.lastUpdated ? new Date(category.lastUpdated) : now,
+      ...(category.lastUpdated ? { lastModified: new Date(category.lastUpdated) } : {}),
       changeFrequency: "weekly" as const,
       priority: 0.5,
     })),
     ...tagsWithArticles.map((tag) => ({
       url: `${base}/blog/tag/${tag.slug}`,
-      lastModified: tag.lastUpdated ? new Date(tag.lastUpdated) : now,
+      ...(tag.lastUpdated ? { lastModified: new Date(tag.lastUpdated) } : {}),
       changeFrequency: "weekly" as const,
       priority: 0.5,
     })),

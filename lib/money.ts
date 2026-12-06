@@ -67,14 +67,20 @@ export function isUnlimitedData(dataMb: number): boolean {
   return Number.isFinite(dataMb) && dataMb >= UNLIMITED_DATA_MB;
 }
 
+/** Price per GB in minor units, or null for unlimited / unknown allowances. */
+export function pricePerGbMinor(priceMinor: number, dataMb: number): number | null {
+  if (!Number.isFinite(dataMb) || dataMb <= 0 || isUnlimitedData(dataMb)) return null;
+  return Math.round((priceMinor * 1024) / dataMb);
+}
+
 /**
  * Data allowance label. Supplier volumes are binary (eSIM Access: 1 GB =
  * 1,073,741,824 bytes = 1,024 MB), so a "3GB" package (3,072 MB) shows as
  * "3 GB", matching the package name.
  */
-export function formatData(dataMb: number): string {
+export function formatData(dataMb: number, unlimitedLabel = "Unlimited"): string {
   if (!Number.isFinite(dataMb) || dataMb <= 0) return "—";
-  if (isUnlimitedData(dataMb)) return "Unlimited";
+  if (isUnlimitedData(dataMb)) return unlimitedLabel;
   if (dataMb >= 1024) {
     const gb = dataMb / 1024;
     return `${Number.isInteger(gb) ? gb : Number(gb.toFixed(1))} GB`;

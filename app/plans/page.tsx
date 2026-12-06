@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getDb } from "@/lib/db/client";
-import { getDestinations, getPlans, getRegions } from "@/lib/catalog";
+import { getDestinations, getPlans, getRegions, parsePlanSort } from "@/lib/catalog";
 import { FilterBar } from "@/components/filter-bar";
 import { PlanCard } from "@/components/plan-card";
 import { EmptyState } from "@/components/empty-state";
@@ -56,7 +56,7 @@ export default async function PlansPage({
     maxPrice,
     minDataMb,
     minValidityDays,
-    sort: (params.sort as "price_asc" | "price_desc" | "data_desc" | "newest" | undefined) ?? "price_asc",
+    sort: parsePlanSort(params.sort),
     limit: 60,
   });
   const includeDemo =

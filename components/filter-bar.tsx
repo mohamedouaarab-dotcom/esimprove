@@ -111,6 +111,7 @@ export async function FilterBar({
             <option value="price_asc">{t("catalog.sortPriceAsc")}</option>
             <option value="price_desc">{t("catalog.sortPriceDesc")}</option>
             <option value="data_desc">{t("catalog.sortDataDesc")}</option>
+            <option value="value_asc">{t("catalog.sortValueAsc")}</option>
             <option value="newest">{t("catalog.sortNewest")}</option>
           </select>
         </div>

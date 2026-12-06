@@ -58,7 +58,7 @@ export async function generateMetadata({
       : t("catalog.planMetaTitle", { country: plan.destinationName, plan: plan.name }),
     description: t("plan.metaDescription", {
       country: plan.destinationName,
-      data: formatData(plan.dataMb),
+      data: formatData(plan.dataMb, t("common.unlimited")),
       days: plan.validityDays,
       price: formatMoney(plan.priceMinor, plan.currency),
       networks: plan.networkSummary || "—",
@@ -305,7 +305,7 @@ export default async function PlanPage({ params }: { params: Promise<{ slug: str
             </div>
             <div className="plan-detail-stats">
               <div>
-                <strong dir="ltr">{formatData(plan.dataMb)}</strong>
+                <strong dir="ltr">{formatData(plan.dataMb, t("common.unlimited"))}</strong>
                 <span>{t("catalog.data")}</span>
               </div>
               <div>
@@ -407,7 +407,7 @@ export default async function PlanPage({ params }: { params: Promise<{ slug: str
             </div>
             <div className="summary-row">
               <span>{t("catalog.data")}</span>
-              <span dir="ltr">{formatData(plan.dataMb)}</span>
+              <span dir="ltr">{formatData(plan.dataMb, t("common.unlimited"))}</span>
             </div>
             <div className="summary-row">
               <span>{t("catalog.validity")}</span>
@@ -489,7 +489,7 @@ export default async function PlanPage({ params }: { params: Promise<{ slug: str
                     <h3>
                       <Link href={href(`/plans/${item.slug}`)}>
                         {t("catalog.planDays", {
-                          data: formatData(item.dataMb),
+                          data: formatData(item.dataMb, t("common.unlimited")),
                           count: item.validityDays,
                         })}
                       </Link>
